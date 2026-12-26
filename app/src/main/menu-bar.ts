@@ -12,14 +12,14 @@ export class MenuBar {
     private readonly meetings: Meetings,
     private readonly actions: { open: () => void; pasteLast: () => void; pasteLabel: () => string; showLog: () => void },
   ) {
-    this.tray.setToolTip("Own Flow")
+    this.tray.setToolTip("Stave")
     this.showMenu()
   }
 
   showMenu() {
     const { meetings, actions } = this
     this.tray.setContextMenu(Menu.buildFromTemplate([
-      { label: "Open Own Flow", click: actions.open },
+      { label: "Open Stave", click: actions.open },
       meetings.current
         ? { label: "Stop recording the meeting", click: () => meetings.stop() }
         : { label: "Record a meeting", click: () => { meetings.start(); actions.open() } },

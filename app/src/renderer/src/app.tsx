@@ -27,7 +27,7 @@ export function App() {
       <nav className="drag flex w-52 shrink-0 slim:w-14 slim:px-2.5 flex-col border-r border-sidebar-border bg-sidebar px-3 pb-4 text-sidebar-foreground">
         <div className="mb-3 flex h-28 shrink-0 items-end gap-2.5 px-2.5 pb-7 text-foreground short:h-[88px] short:pb-5 slim:px-2">
           <Mark className="mb-0.5 size-[18px]" />
-          <span className="slim:sr-only font-heading text-[17px] leading-[22px] font-bold tracking-[-0.02em]">Own Flow</span>
+          <span className="slim:sr-only font-heading text-[17px] leading-[22px] font-bold tracking-[-0.02em]">Stave</span>
         </div>
         {PAGES.map(({ id, label, icon: Icon }) => (
           <button

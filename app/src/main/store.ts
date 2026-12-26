@@ -42,7 +42,7 @@ function open(file: string): DatabaseSync {
     const { quick_check: health } = db.prepare("PRAGMA quick_check(1)").get() as { quick_check: string }
     if (health !== "ok") throw Object.assign(new Error("the database is damaged"), { errcode: 11 })
     const { user_version: version } = db.prepare("PRAGMA user_version").get() as { user_version: number }
-    if (version > MIGRATIONS.length) throw new Error("The database was made by a newer version of Own Flow")
+    if (version > MIGRATIONS.length) throw new Error("The database was made by a newer version of Stave")
     MIGRATIONS.slice(version).forEach((sql, index) => db.exec(`BEGIN; ${sql}; PRAGMA user_version = ${version + index + 1}; COMMIT`))
     // Before the second step deleted text was only marked as free. Writing the file anew removes it.
     if (version === 1) db.exec("VACUUM")

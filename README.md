@@ -1,4 +1,4 @@
-# Own Flow
+# Stave
 
 Personal dictation and meeting notes for macOS. Speech recognition runs on this Mac, and every recording is on disk before it is transcribed.
 
@@ -16,7 +16,7 @@ Built for one person and one kind of Mac: Apple silicon, macOS 15 or newer. Ther
 
 ## Speech models
 
-They are not in this repository. Download them and unpack each into its own folder in `~/Library/Application Support/own-flow/models/`:
+They are not in this repository. Download them and unpack each into its own folder in `~/Library/Application Support/stave/models/`:
 
 | Folder | Source | Needed for |
 |---|---|---|
@@ -31,20 +31,20 @@ Needs Xcode 27 or newer, Node 22.16 or newer (not 23) and pnpm 11.
 ```sh
 cd app
 pnpm install && pnpm run setup
-pnpm dist          # app/dist/Own Flow-darwin-arm64/Own Flow.app
+pnpm dist          # app/dist/Stave-darwin-arm64/Stave.app
 ```
 
-Quit Own Flow, then replace the copy in `/Applications`.
+Quit Stave, then replace the copy in `/Applications`.
 
 ### Your own certificate (recommended)
 
-macOS remembers permissions by an app's signature. Without a certificate the build is only recognised by its name, `local.own-flow`, so another program on the Mac could take that name and use your microphone permission. A free certificate of your own closes that:
+macOS remembers permissions by an app's signature. Without a certificate the build is only recognised by its identifier, `local.own-flow` (from the app's first name), so another program on the Mac could take that identifier and use your microphone permission. A free certificate of your own closes that:
 
-1. Open Keychain Access, then Keychain Access > Certificate Assistant > Create a Certificate. Name it `Own Flow`, choose "Self-Signed Root" and "Code Signing".
+1. Open Keychain Access, then Keychain Access > Certificate Assistant > Create a Certificate. Name it `Stave`, choose "Self-Signed Root" and "Code Signing".
 2. `security find-identity -p codesigning` shows its SHA-1, the 40 characters in front of the name.
-3. `OWN_FLOW_IDENTITY=<SHA-1> pnpm dist`, and allow `codesign` to use the key.
+3. `STAVE_IDENTITY=<SHA-1> pnpm dist`, and allow `codesign` to use the key.
 
-The first build signed this way is a new app to macOS: remove Own Flow from Microphone, Accessibility and System Audio Recording in System Settings, and allow it again. After that, use the same certificate for every build.
+The first build signed this way is a new app to macOS: remove Stave from Microphone, Accessibility and System Audio Recording in System Settings, and allow it again. After that, use the same certificate for every build.
 
 ## Test
 
@@ -59,7 +59,7 @@ helper/.build/release/FlowHelper meeting <folder> <speech model> [speaker model]
 cd app && pnpm screenshots <folder>                    # every theme and page with sample data, checked for accessibility
 ```
 
-`OWN_FLOW_DATA=<folder>` runs the app with a separate database. The packaged app refuses a debugging port; `OWN_FLOW_TEST_BUILD=1 node scripts/package.mjs` makes one in `dist/test` that allows it.
+`STAVE_DATA=<folder>` runs the app with a separate database. The packaged app refuses a debugging port; `STAVE_TEST_BUILD=1 node scripts/package.mjs` makes one in `dist/test` that allows it.
 
 The messages between app and helper are described twice, in `app/src/main/protocol.ts` and `helper/Sources/FlowCore/Messages.swift`. Both are tested against `helper/Tests/FlowCoreTests/messages.json`: change that file first.
 
@@ -80,13 +80,13 @@ After a change to the helper, and after a macOS update:
 
 ## Data
 
-Everything is in `~/Library/Application Support/own-flow`:
+Everything is in `~/Library/Application Support/stave`:
 
 - `flow.db`: dictations, dictionary, settings, the list of meetings and the search index. `flow.backup.db` is a copy, made several times a day and after you delete something. If the database is ever damaged, the app goes back to the copy by itself, finds newer meetings again from their folders, and keeps the damaged file for 30 days.
 - `recordings/`: one file for each dictation.
 - `meetings/`: one folder for each meeting with `audio.m4a` (you on the left, the others on the right), `transcript.json`, `transcript.md`, `notes.json` and `notes.md`. When Claude writes the notes again, the ones before stay in `notes.previous.json`.
 - `models/`: the speech models.
-- `own-flow.log`: what happened and how long it took, never what was said. "Show log" in the menu bar opens it.
+- `stave.log`: what happened and how long it took, never what was said. "Show log" in the menu bar opens it.
 
 Deleted text is overwritten in the database, its index and its copy. A Time Machine backup keeps its own.
 
@@ -101,7 +101,7 @@ The other files in `app/themes/` come from [tweakcn](https://tweakcn.com) and ch
 Claude can search meetings and dictations through a read-only MCP server that comes with the app (`app/src/main/mcp-server.ts`). It works while the app is closed, and runs with the Node on your Mac. What it may search is set in Settings, under Claude. To connect Claude Code:
 
 ```sh
-claude mcp add --scope user --transport stdio own-flow -- "/Applications/Own Flow.app/Contents/Resources/mcp"
+claude mcp add --scope user --transport stdio stave -- "/Applications/Stave.app/Contents/Resources/mcp"
 ```
 
 `pnpm eval` lets real Claude answer questions about a made-up archive. Run it after changing a tool or its description. Background: [research/mcp.md](research/mcp.md).

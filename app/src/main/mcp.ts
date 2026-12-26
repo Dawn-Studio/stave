@@ -4,5 +4,5 @@ import { join } from "node:path"
 import { serveStdio } from "@modelcontextprotocol/server/stdio"
 import { createServer } from "./mcp-server"
 
-const dataDir = process.env.OWN_FLOW_DATA ?? join(homedir(), "Library/Application Support/own-flow")
+const dataDir = process.env.STAVE_DATA ?? join(homedir(), "Library/Application Support/stave")
 void serveStdio(() => createServer(dataDir))

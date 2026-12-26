@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises"
 import { extname, join, sep } from "node:path"
 
-/** The windows load their pages from own-flow://index and own-flow://pill. file:// would give a page more rights than it needs. */
-export const PAGES = "own-flow"
+/** The windows load their pages from stave://index and stave://pill. file:// would give a page more rights than it needs. */
+export const PAGES = "stave"
 
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".svg": "image/svg+xml" }
 

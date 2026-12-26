@@ -16,10 +16,10 @@ final class Recorder {
     /// Sound is being lost. Called once per recording for the disk and once for the microphone.
     var onFailure: ((String) -> Void)?
 
-    private let work = DispatchQueue(label: "own-flow.recorder", qos: .userInteractive)
+    private let work = DispatchQueue(label: "stave.recorder", qos: .userInteractive)
     /// Must not be `work`: closing the microphone on `work` waits for the callbacks, so on one queue
     /// they would wait for each other until macOS gives up, about 29 seconds later.
-    private let callbacks = DispatchQueue(label: "own-flow.recorder.callbacks", qos: .userInteractive)
+    private let callbacks = DispatchQueue(label: "stave.recorder.callbacks", qos: .userInteractive)
     private var pendingStop: (id: Int, run: () -> Void)?
     private var stops = 0
     private var queue: AudioQueueRef?

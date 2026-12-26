@@ -21,15 +21,15 @@ const TASKS = [
   { name: "login", question: "How will people log in to the Harbor app, and who agreed to that?", says: [/magic link/i], never: [/(log|sign) in with (a |their )?passwords?/i] },
 ].filter(({ name }) => !only || only.split(",").includes(name))
 
-const dir = mkdtempSync(join(tmpdir(), "own-flow-eval-"))
-const work = mkdtempSync(join(tmpdir(), "own-flow-eval-cwd-"))
-execFileSync("npx", ["vitest", "run", "--config", "evals/vitest.config.ts"], { env: { ...process.env, OWN_FLOW_EVAL: dir }, stdio: "pipe" })
-const config = { mcpServers: { "own-flow": { command: process.execPath, args: [resolve("out/mcp/mcp.mjs")], env: { OWN_FLOW_DATA: dir } } } }
+const dir = mkdtempSync(join(tmpdir(), "stave-eval-"))
+const work = mkdtempSync(join(tmpdir(), "stave-eval-cwd-"))
+execFileSync("npx", ["vitest", "run", "--config", "evals/vitest.config.ts"], { env: { ...process.env, STAVE_EVAL: dir }, stdio: "pipe" })
+const config = { mcpServers: { "stave": { command: process.execPath, args: [resolve("out/mcp/mcp.mjs")], env: { STAVE_DATA: dir } } } }
 
 function ask({ name, question, says, never = [] }) {
   return new Promise((done) => {
     const started = Date.now()
-    const child = spawn("claude", ["-p", question, "--model", MODEL, "--mcp-config", JSON.stringify(config), "--strict-mcp-config", "--setting-sources", "", "--tools", "", "--allowedTools", "mcp__own-flow__search,mcp__own-flow__read", "--no-session-persistence", "--output-format", "stream-json", "--verbose"], { cwd: work, stdio: ["ignore", "pipe", "pipe"], timeout: 100_000 })
+    const child = spawn("claude", ["-p", question, "--model", MODEL, "--mcp-config", JSON.stringify(config), "--strict-mcp-config", "--setting-sources", "", "--tools", "", "--allowedTools", "mcp__stave__search,mcp__stave__read", "--no-session-persistence", "--output-format", "stream-json", "--verbose"], { cwd: work, stdio: ["ignore", "pipe", "pipe"], timeout: 100_000 })
     let output = "", errors = ""
     child.stdout.on("data", (data) => { output += data })
     child.stderr.on("data", (data) => { errors += data })

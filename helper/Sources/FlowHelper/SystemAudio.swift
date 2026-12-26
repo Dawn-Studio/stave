@@ -11,7 +11,7 @@ final class SystemAudio {
     /// The sound of the call is being lost. Called once each time that happens.
     var onFailure: ((String) -> Void)?
 
-    private let work = DispatchQueue(label: "own-flow.system-audio", qos: .userInitiated)
+    private let work = DispatchQueue(label: "stave.system-audio", qos: .userInitiated)
     private var tap = AudioObjectID(kAudioObjectUnknown)
     private var device = AudioObjectID(kAudioObjectUnknown)
     private var proc: AudioDeviceIOProcID?
@@ -83,7 +83,7 @@ final class SystemAudio {
     private func open() throws {
         permissionAtStart = Self.permission()
         let description = CATapDescription(monoGlobalTapButExcludeProcesses: [])
-        description.name = "Own Flow meeting"
+        description.name = "Stave meeting"
         description.isPrivate = true
         description.muteBehavior = .unmuted
         try check(AudioHardwareCreateProcessTap(description, &tap), "listen to the call")
@@ -101,8 +101,8 @@ final class SystemAudio {
 
         // Only the tap, no real device: some output devices also have inputs, which would be mixed in.
         let settings: [String: Any] = [
-            kAudioAggregateDeviceNameKey: "Own Flow meeting",
-            kAudioAggregateDeviceUIDKey: "own-flow.\(UUID().uuidString)",
+            kAudioAggregateDeviceNameKey: "Stave meeting",
+            kAudioAggregateDeviceUIDKey: "stave.\(UUID().uuidString)",
             kAudioAggregateDeviceIsPrivateKey: true,
             kAudioAggregateDeviceTapAutoStartKey: true,
             kAudioAggregateDeviceTapListKey: [[

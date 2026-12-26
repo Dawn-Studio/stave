@@ -43,7 +43,7 @@ export class Flow extends EventEmitter<{ pill: [PillState]; level: [number]; sta
       this.active.clear()
       this.setStatus({ running: false, model: "loading" })
       // It is usually back within a second. If not, the hotkey does nothing and someone has to say so.
-      this.absence ??= setTimeout(() => this.notify("The recorder is not running. Open Own Flow", "error"), 5000)
+      this.absence ??= setTimeout(() => this.notify("The recorder is not running. Open Stave", "error"), 5000)
       this.emit("hotkey", { state: "cancelled" })
       this.emit("pill", wasRecording ? { kind: "message", text: "Recording saved, restarting", tone: "error" } : { kind: "hidden" })
     })

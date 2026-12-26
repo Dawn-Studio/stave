@@ -16,9 +16,9 @@ import { isId } from "./schemas"
 import { Store } from "./store"
 import { createMainWindow, Pill } from "./windows"
 
-const support = join(app.getPath("appData"), "own-flow")
+const support = join(app.getPath("appData"), "stave")
 // Lets a test run use its own database without touching the real one.
-const dataDir = process.env.OWN_FLOW_DATA ?? support
+const dataDir = process.env.STAVE_DATA ?? support
 app.setPath("userData", dataDir)
 protocol.registerSchemesAsPrivileged([
   { scheme: PAGES, privileges: { standard: true, secure: true, supportFetchAPI: true } },
@@ -33,12 +33,12 @@ if (app.isPackaged && debugging && !testable) app.exit(1)
 else if (!app.requestSingleInstanceLock()) app.quit()
 else void app.whenReady().then(main).catch((error: unknown) => {
   log(`the app could not start: ${reason(error)}`)
-  dialog.showErrorBox("Own Flow could not start", reason(error))
+  dialog.showErrorBox("Stave could not start", reason(error))
   app.exit(1)
 })
 
 function main() {
-  const logFile = join(dataDir, "own-flow.log")
+  const logFile = join(dataDir, "stave.log")
   mkdirSync(dataDir, { recursive: true, mode: 0o700 })
   openLog(logFile)
   process.on("uncaughtException", (error) => log(`unexpected: ${error.stack}`))
@@ -213,7 +213,7 @@ function main() {
   app.on("before-quit", (event) => {
     if (meetings.current && dialog.showMessageBoxSync({
       type: "warning", message: "A meeting is being recorded", buttons: ["Keep recording", "Quit"], defaultId: 0, cancelId: 0,
-      detail: "What was recorded so far is kept, and becomes text the next time you open Own Flow.",
+      detail: "What was recorded so far is kept, and becomes text the next time you open Stave.",
     }) === 0) return event.preventDefault()
     quitting = true
   })

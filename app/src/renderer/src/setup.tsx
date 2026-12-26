@@ -14,10 +14,10 @@ export function Setup({ status }: { status: HelperStatus }) {
     return () => clearTimeout(timer)
   }, [status.running])
   const steps: { text: string; action?: { label: string; run: () => void } }[] = []
-  if (missing) steps.push({ text: "The recorder is not running, so the hotkey does nothing. Own Flow keeps trying to start it.", action: { label: "Show log", run: () => void flow.showLog() } })
+  if (missing) steps.push({ text: "The recorder is not running, so the hotkey does nothing. Stave keeps trying to start it.", action: { label: "Show log", run: () => void flow.showLog() } })
   if (status.running && status.microphone !== "granted") {
     steps.push({
-      text: status.microphone === "denied" ? "Microphone access is off." : "Own Flow needs your microphone.",
+      text: status.microphone === "denied" ? "Microphone access is off." : "Stave needs your microphone.",
       action: { label: status.microphone === "denied" ? "Open System Settings" : "Allow microphone", run: () => void flow.requestPermission("microphone") },
     })
   }

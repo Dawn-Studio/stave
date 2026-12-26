@@ -10,7 +10,7 @@ const axe = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8")
 const problems = new Set()
 const out = resolve(process.argv[2])
 const part = process.argv[3]
-if (part) app.setPath("userData", join(app.getPath("temp"), `own-flow-pictures-${part}`))
+if (part) app.setPath("userData", join(app.getPath("temp"), `stave-pictures-${part}`))
 mkdirSync(out, { recursive: true })
 const open = async (page, options) => {
   const window = new BrowserWindow({ show: false, webPreferences: { preload: join(__dirname, "screenshots-preload.cjs"), backgroundThrottling: false }, ...options })

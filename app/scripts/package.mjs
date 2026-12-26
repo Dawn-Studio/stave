@@ -1,4 +1,4 @@
-// Builds and signs dist/Own Flow.app. macOS ties permissions to the signature. Without a certificate that changes
+// Builds and signs dist/Stave.app. macOS ties permissions to the signature. Without a certificate that changes
 // with every build, so the signature is pinned to the app's identifier and permissions survive updates (idea from
 // Robj1925/open-flow, MIT). The price: another app on this Mac could claim the same identifier. Signing with your
 // own certificate closes that, see the README. Do not use a client's certificate.
@@ -16,28 +16,29 @@ const helper = "../helper/.build/release/FlowHelper"
 if (![helper, "out/main/index.js", "out/mcp/mcp.mjs"].every(existsSync)) throw new Error("Run `pnpm dist`, which builds everything first")
 
 // "-" signs for this Mac only, with no certificate.
-const identity = process.env.OWN_FLOW_IDENTITY ?? "-"
+const identity = process.env.STAVE_IDENTITY ?? "-"
 const adHoc = identity === "-"
+// The app's first name. Changing it would make macOS ask for every permission again.
 const bundleId = "local.own-flow"
 // A build for automatic tests: it may be opened with a debugging port, which the normal one refuses.
-const testable = process.env.OWN_FLOW_TEST_BUILD === "1"
+const testable = process.env.STAVE_TEST_BUILD === "1"
 
 // Everything is bundled into out/, so the app needs no node_modules.
-const stage = mkdtempSync(join(tmpdir(), "own-flow-"))
+const stage = mkdtempSync(join(tmpdir(), "stave-"))
 for (const part of ["main", "preload", "renderer"]) cpSync(join("out", part), join(stage, "out", part), { recursive: true })
-writeFileSync(join(stage, "package.json"), JSON.stringify({ name: "own-flow", productName: "Own Flow", version, type: "module", main: "out/main/index.js", ...(testable ? { testable } : {}) }))
+writeFileSync(join(stage, "package.json"), JSON.stringify({ name: "stave", productName: "Stave", version, type: "module", main: "out/main/index.js", ...(testable ? { testable } : {}) }))
 try {
   const [folder] = await packager({
-    dir: stage, name: "Own Flow", platform: "darwin", arch: "arm64", electronVersion, out: testable ? "dist/test" : "dist", overwrite: true, asar: true, prune: false,
+    dir: stage, name: "Stave", platform: "darwin", arch: "arm64", electronVersion, out: testable ? "dist/test" : "dist", overwrite: true, asar: true, prune: false,
     icon: "build/icon.icns", appBundleId: bundleId, appVersion: version, extraResource: [helper, "out/mcp/mcp.mjs", "scripts/mcp"],
     extendInfo: {
       LSMinimumSystemVersion: "15.0",
-      NSMicrophoneUsageDescription: "Own Flow records your voice from when you press the hotkey until you finish, and during meetings you record. It becomes text on this Mac.",
-      NSAudioCaptureUsageDescription: "Own Flow records what others say in a meeting, only while you are recording one.",
-      NSAppleEventsUsageDescription: "Own Flow pauses Spotify or Apple Music while you dictate.",
+      NSMicrophoneUsageDescription: "Stave records your voice from when you press the hotkey until you finish, and during meetings you record. It becomes text on this Mac.",
+      NSAudioCaptureUsageDescription: "Stave records what others say in a meeting, only while you are recording one.",
+      NSAppleEventsUsageDescription: "Stave pauses Spotify or Apple Music while you dictate.",
     },
   })
-  const app = join(folder, "Own Flow.app")
+  const app = join(folder, "Stave.app")
 
   // Without these, another program could start this app with its own code and use the microphone in its name.
   await flipFuses(app, {

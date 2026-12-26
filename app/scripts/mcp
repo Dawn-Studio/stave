@@ -6,5 +6,5 @@ for node in "$(command -v node)" "$HOME"/.nvm/versions/node/*/bin/node "$HOME"/.
   "$node" -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a >= 24 || (a === 22 && b >= 16) ? 0 : 1)' || continue
   exec "$node" --disable-warning=ExperimentalWarning "$here/mcp.mjs"
 done
-echo "Own Flow needs Node 22.16 or newer (not 23) for searches by Claude." >&2
+echo "Stave needs Node 22.16 or newer (not 23) for searches by Claude." >&2
 exit 1

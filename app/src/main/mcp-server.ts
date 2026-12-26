@@ -7,7 +7,7 @@ import { loadMeeting, type MeetingContent } from "./meeting-files"
 import { SECTIONS, type Group, type Match } from "./search"
 import { Store } from "./store"
 
-const INSTRUCTIONS = `Own Flow is the user's own app on this Mac. It holds their meeting notes and transcripts, and everything they dictated by voice, mostly prompts to coding agents and messages.
+const INSTRUCTIONS = `Stave is the user's own app on this Mac. It holds their meeting notes and transcripts, and everything they dictated by voice, mostly prompts to coding agents and messages.
 
 Use it when the answer may be in something the user said, heard, decided, promised or asked for before: "what did we agree with…", "what do I still owe…", "find the prompt where I…", "what did I say about…", preparing for or following up on a meeting.
 
@@ -43,14 +43,14 @@ function describeMatch(match: Match): string {
 }
 
 export function createServer(dataDir: string): McpServer {
-  const server = new McpServer({ name: "own-flow", title: "Own Flow", version: "1.0.0" }, { instructions: INSTRUCTIONS })
+  const server = new McpServer({ name: "stave", title: "Stave", version: "1.0.0" }, { instructions: INSTRUCTIONS })
   const meetingsDir = join(dataDir, "meetings")
 
   /** Opens the data for one call, so a switched-off setting or a deleted meeting counts at once. */
   const answer = (work: (store: Store, allowed: Group["source"][]) => string) => {
     let store: Store | undefined
     try {
-      if (!existsSync(join(dataDir, "flow.db"))) throw new Hint("Own Flow has no data yet. Ask the user to open the app once.")
+      if (!existsSync(join(dataDir, "flow.db"))) throw new Hint("Stave has no data yet. Ask the user to open the app once.")
       store = new Store(dataDir, { readOnly: true })
       const settings = store.getSettings()
       const allowed: Group["source"][] = [...(settings.claudeMeetings ? ["meeting" as const] : []), ...(settings.claudeDictations ? ["dictation" as const] : [])]
@@ -58,14 +58,14 @@ export function createServer(dataDir: string): McpServer {
       return { content: [{ type: "text" as const, text: text.length > LIMIT ? `${text.slice(0, LIMIT)}\n\n[The rest is left out: ${text.length - LIMIT} more characters.]` : text }] }
     } catch (error) {
       const text = error instanceof Hint ? error.message : /no such table: passages/.test(String(error))
-        ? "The search index is missing. Ask the user to open Own Flow once." : `Own Flow could not be read: ${(error as Error).message}`
+        ? "The search index is missing. Ask the user to open Stave once." : `Stave could not be read: ${(error as Error).message}`
       return { content: [{ type: "text" as const, text }], isError: true }
     } finally {
       store?.close()
     }
   }
   const allow = (allowed: Group["source"][], source: Group["source"]) => {
-    if (!allowed.includes(source)) throw new Hint(`The user has switched off ${source}s for Claude in Own Flow's Settings.`)
+    if (!allowed.includes(source)) throw new Hint(`The user has switched off ${source}s for Claude in Stave's Settings.`)
   }
 
   server.registerTool("search", {
@@ -93,7 +93,7 @@ export function createServer(dataDir: string): McpServer {
     const wanted: Group["source"][] = input.section || input.in === "meetings" ? ["meeting"] : input.app || input.in === "dictations" ? ["dictation"] : ["meeting", "dictation"]
     if (wanted.length === 1) allow(allowed, wanted[0]!)
     const sources = wanted.filter((source) => allowed.includes(source))
-    if (!sources.length) throw new Hint("The user has switched off all searching for Claude in Own Flow's Settings.")
+    if (!sources.length) throw new Hint("The user has switched off all searching for Claude in Stave's Settings.")
     const { groups, total, complete } = store.search({
       query: input.query, sources, section: input.section, app: input.app, limit: input.limit, offset: input.offset,
       from: input.from ? startOfDay(input.from) : undefined, to: input.to ? startOfDay(input.to, 1) : undefined,

@@ -3,7 +3,7 @@ import AppKit
 /// `FlowHelper pasteboard-test` checks clipboard restore on a private pasteboard, never the user's own.
 enum PasteboardTest {
     static func run() -> Never {
-        let board = NSPasteboard(name: .init("own-flow.test.\(getpid())"))
+        let board = NSPasteboard(name: .init("stave.test.\(getpid())"))
         defer { board.releaseGlobally() }
         func expect(_ condition: Bool, _ name: String) {
             print(condition ? "ok   \(name)" : "FAIL \(name)")

@@ -1,6 +1,6 @@
 # Audit criteria
 
-How Own Flow is scored. The same rules are used every time, so the numbers can be compared after improvements.
+How Stave is scored. The same rules are used every time, so the numbers can be compared after improvements.
 
 ## How scoring works
 

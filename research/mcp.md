@@ -1,10 +1,10 @@
-# Connecting Own Flow to Claude (MCP): what the research says and what was built
+# Connecting Stave to Claude (MCP): what the research says and what was built
 
 26 December 2026.
 
 ## Findings
 
-| Finding | Source | What Own Flow does |
+| Finding | Source | What Stave does |
 |---|---|---|
 | Build a few tools for real tasks, not one per database query. Search instead of listing everything. | [Anthropic: writing tools for agents](https://www.anthropic.com/engineering/writing-tools-for-agents) | Two tools: `search` and `read` |
 | Limit answers with paging, ranges and filters, and say how to get the rest. Claude Code cuts tool answers at 25,000 tokens by default. | same, and [Claude Code MCP docs](https://code.claude.com/docs/en/mcp) | Excerpts of about 300 characters, 8 results a page, at most 12,000 characters of transcript at a time |
