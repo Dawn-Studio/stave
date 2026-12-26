@@ -90,7 +90,7 @@ export function buildArchive(dir: string) {
     const speakers = ["me", ...Object.keys(script.speakers)]
     const facts = new Map(script.facts.map(([where, speaker, text]) => [Math.floor(where * script.lines), { speaker, text }]))
     const lines: TranscriptLine[] = Array.from({ length: script.lines }, (_, index) => ({ ...(facts.get(index) ?? { speaker: pick(speakers), text: `${filler()} ${random() > 0.5 ? filler() : ""}`.trim() }), start: index * 7, end: index * 7 + 6 }))
-    const meeting: Meeting = { id, title: script.title, startedAt: at(script.day), seconds: script.lines * 7, state: "ready", message: null, notesState: script.notes ? "ready" : "none", notesMessage: null, myNotes: script.myNotes ?? "", speakers: script.speakers }
+    const meeting: Meeting = { id, title: script.title, startedAt: at(script.day), seconds: script.lines * 7, state: "ready", message: null, notesState: script.notes ? "ready" : "none", notesMessage: null, myNotes: script.myNotes ?? "", speakers: script.speakers, autoNotes: true }
     mkdirSync(join(dir, "meetings", id), { recursive: true })
     writeFileSync(join(dir, "meetings", id, "transcript.json"), JSON.stringify(lines))
     if (script.notes) writeFileSync(join(dir, "meetings", id, "notes.json"), JSON.stringify(script.notes((fact) => Math.floor(script.facts[fact]![0] * script.lines) + 1)))

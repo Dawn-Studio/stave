@@ -21,7 +21,7 @@ public struct LivePreview {
 
     public mutating func read(_ text: String) {
         let words = text.split(whereSeparator: \.isWhitespace)
-        settled = zip(words, latest).prefix { Self.key($0) == Self.key($1) }.count
+        settled = zip(words, latest).prefix { key($0) == key($1) }.count
         // Right after a cut there is nothing to compare with, but these words were on screen already.
         if latest.isEmpty, !frozen.isEmpty { settled = max(0, words.count - 2) }
         latest = words
@@ -34,6 +34,7 @@ public struct LivePreview {
         settled = 0
         windowStart = sample
     }
-
-    static func key(_ word: Substring) -> String { word.lowercased().filter { $0.isLetter || $0.isNumber } }
 }
+
+/// A word without capitals and punctuation, for comparing.
+func key(_ word: some StringProtocol) -> String { word.lowercased().filter { $0.isLetter || $0.isNumber } }

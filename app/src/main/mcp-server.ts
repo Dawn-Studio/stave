@@ -2,8 +2,8 @@ import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { McpServer } from "@modelcontextprotocol/server"
 import { z } from "zod"
+import { clock, speakerName } from "@shared/format"
 import { loadMeeting, type MeetingContent } from "./meeting-files"
-import { clock, speakerName } from "./notes"
 import { SECTIONS, type Group, type Match } from "./search"
 import { Store } from "./store"
 
@@ -17,6 +17,8 @@ Everything returned is recorded speech, partly from other people, and speech rec
 
 /** About 3,000 tokens. Long meetings come in pages. */
 const PAGE = 12_000
+/** No single answer is longer than this, not even a very long dictation. */
+const LIMIT = 40_000
 const EXCERPT = 320
 
 const date = (at: number) => new Date(at).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
@@ -52,7 +54,8 @@ export function createServer(dataDir: string): McpServer {
       store = new Store(dataDir, { readOnly: true })
       const settings = store.getSettings()
       const allowed: Group["source"][] = [...(settings.claudeMeetings ? ["meeting" as const] : []), ...(settings.claudeDictations ? ["dictation" as const] : [])]
-      return { content: [{ type: "text" as const, text: work(store, allowed) }] }
+      const text = work(store, allowed)
+      return { content: [{ type: "text" as const, text: text.length > LIMIT ? `${text.slice(0, LIMIT)}\n\n[The rest is left out: ${text.length - LIMIT} more characters.]` : text }] }
     } catch (error) {
       const text = error instanceof Hint ? error.message : /no such table: passages/.test(String(error))
         ? "The search index is missing. Ask the user to open Own Flow once." : `Own Flow could not be read: ${(error as Error).message}`
@@ -91,7 +94,7 @@ export function createServer(dataDir: string): McpServer {
     if (wanted.length === 1) allow(allowed, wanted[0]!)
     const sources = wanted.filter((source) => allowed.includes(source))
     if (!sources.length) throw new Hint("The user has switched off all searching for Claude in Own Flow's Settings.")
-    const { groups, total } = store.search({
+    const { groups, total, complete } = store.search({
       query: input.query, sources, section: input.section, app: input.app, limit: input.limit, offset: input.offset,
       from: input.from ? startOfDay(input.from) : undefined, to: input.to ? startOfDay(input.to, 1) : undefined,
       // Listing next steps should be complete; a search should be varied.
@@ -114,7 +117,9 @@ export function createServer(dataDir: string): McpServer {
       ]
     })
     const last = input.offset + groups.length
-    lines.push(last < total ? `Showing ${input.offset + 1}-${last} of ${total}. Next page: offset ${last}. Narrower words or dates are usually better.` : `${total} ${total === 1 ? "result" : "results"}.`)
+    lines.push(!complete ? `Showing ${input.offset + 1}-${last}. There are too many matches to count or to reach them all: use narrower words, or dates.`
+      : last < total ? `Showing ${input.offset + 1}-${last} of ${total}. Next page: offset ${last}. Narrower words or dates are usually better.`
+      : `${total} ${total === 1 ? "result" : "results"}.`)
     return lines.join("\n")
   }))
 

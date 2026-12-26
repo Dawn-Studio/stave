@@ -36,8 +36,11 @@ function Pill() {
   const [words, setWords] = useState<string[]>([])
   const [tentative, setTentative] = useState(0)
   const kind = useRef<PillState["kind"]>("hidden")
+  const noteTimer = useRef(0)
   useEffect(() => flow.onPill((next) => {
     setState(next)
+    clearTimeout(noteTimer.current)
+    if (next.kind === "recording" && next.note) noteTimer.current = window.setTimeout(() => setState({ ...next, note: undefined }), 4000)
     // The words stay while one dictation goes from recording to transcribing, and go before the next one.
     const sameDictation = next.kind === "transcribing" || (next.kind === "recording" && kind.current === "recording")
     if (!sameDictation) setWords([])
@@ -50,17 +53,19 @@ function Pill() {
     <div className="flex h-full flex-col items-center justify-end gap-1.5 pb-2 text-white">
       {words.length > 0 && (state.kind === "recording" || state.kind === "transcribing") && (
         <div className="flex max-h-[72px] max-w-[440px] flex-col justify-end overflow-hidden rounded-2xl border border-white/15 bg-neutral-950 px-3.5 py-2 text-[13px] leading-[18px]">
-          <p>{words.slice(0, solid).join(" ")} <span className="text-white/50">{words.slice(solid).join(" ")}</span></p>
+          <p>{words.slice(0, solid).join(" ")} <span className="text-white/60">{words.slice(solid).join(" ")}</span></p>
         </div>
       )}
-      <div className="flex h-7 max-w-full shrink-0 items-center gap-2 rounded-full border border-white/15 bg-neutral-950 px-3 text-xs">
+      <div role="status" className="flex h-7 max-w-full shrink-0 items-center gap-2 rounded-full border border-white/15 bg-neutral-950 px-3 text-xs">
         {state.kind === "recording" && (
           <>
-            {state.handsFree && <span className="size-1.5 rounded-full bg-red-500" />}
+            {state.handsFree && <span className="size-1.5 shrink-0 rounded-full bg-red-500" />}
             <Bars />
+            <span className="sr-only">{state.handsFree ? "Recording, hands-free" : "Recording"}</span>
+            {state.note && <span className="truncate">{state.note}</span>}
           </>
         )}
-        {state.kind === "transcribing" && <span className="animate-pulse text-white/70">{state.loading ? "Loading the speech model" : "Transcribing"}</span>}
+        {state.kind === "transcribing" && <><span className="size-1.5 shrink-0 animate-pulse rounded-full bg-white" /><span>{state.loading ? "Loading the speech model" : "Transcribing"}</span></>}
         {state.kind === "message" && (
           <>
             {state.tone === "error" && <span className="size-1.5 shrink-0 rounded-full bg-red-500" />}

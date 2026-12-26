@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { applyDictionary, processTranscript, removeFillers } from "./text"
+import { dictionaryReplacer, processTranscript, removeFillers } from "./text"
 
 describe("removeFillers", () => {
   it.each([
@@ -19,7 +19,7 @@ describe("removeFillers", () => {
   ])("leaves alone: %s", (input) => expect(removeFillers(input)).toBe(input))
 })
 
-describe("applyDictionary", () => {
+describe("dictionaryReplacer", () => {
   const entries = [
     { write: "useAuth", heard: "use auth" },
     { write: "TanStack Router", heard: null },
@@ -28,17 +28,30 @@ describe("applyDictionary", () => {
     { write: "$&", heard: "dollar and" },
   ]
   it("replaces what was heard and fixes spelling", () => {
-    expect(applyDictionary("The use auth hook uses tanStack router in next.js, linear order.", entries)).toBe(
+    expect(dictionaryReplacer(entries)("The use auth hook uses tanStack router in next.js, linear order.")).toBe(
       "The useAuth hook uses TanStack Router in Next.js, linear order.",
     )
   })
   it("only matches whole words", () => {
-    expect(applyDictionary("reuse authentication", entries)).toBe("reuse authentication")
+    expect(dictionaryReplacer(entries)("reuse authentication")).toBe("reuse authentication")
   })
-  it("inserts replacements literally", () => expect(applyDictionary("dollar and", entries)).toBe("$&"))
+  it("inserts replacements literally", () => expect(dictionaryReplacer(entries)("dollar and")).toBe("$&"))
 })
 
 it("keeps the transcript untouched when nothing applies", () => {
   const raw = "Um, never drop words. 4. Fourth item."
   expect(processTranscript(raw, { removeFillers: false }, [])).toBe(raw)
+})
+
+it.each([
+  ["Um, open app.tsx vs. main.tsx", "Open app.tsx vs. main.tsx"],
+  ["So um we ship v2. iPhone first.", "So we ship v2. iPhone first."],
+  ["Um, .NET is next.", ".NET is next."],
+  ["Ship it, um. uh, then rest.", "Ship it. Then rest."],
+  ["Done. Um. Uh. Next one.", "Done. Next one."],
+])("touches nothing but the filler: %s", (input, output) => expect(removeFillers(input)).toBe(output))
+
+it("does not take ordinary words for acronyms", () => {
+  const entries = [{ write: "IT", heard: null }, { write: "US", heard: null }, { write: "API", heard: null }]
+  expect(dictionaryReplacer(entries)("Send it to us, the api is ready.")).toBe("Send it to us, the API is ready.")
 })

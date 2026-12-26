@@ -8,7 +8,7 @@ final class HotkeyMonitor {
     /// With the time the key really moved. Handling can lag behind it, and a tap must not turn into a hold.
     var onDown: ((TimeInterval) -> Void)?
     var onUp: ((TimeInterval) -> Void)?
-    var onOtherKey: (() -> Void)?
+    var onOtherKey: ((TimeInterval) -> Void)?
     var onEscape: (() -> Void)?
     var onPaste: (() -> Void)?
 
@@ -31,12 +31,12 @@ final class HotkeyMonitor {
             switch change {
             case .down: onDown?(event.timestamp)
             case .up: onUp?(event.timestamp)
-            case .other: onOtherKey?()
+            case .other: onOtherKey?(event.timestamp)
             }
         }) { monitors.append(monitor) }
         if let monitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
-            guard let self, chooser == nil else { return }
-            if event.keyCode == 53 { if escapeTap == nil { onEscape?() } } else if heldKey == nil { onOtherKey?() }
+            guard let self, chooser == nil, event.cgEvent?.getIntegerValueField(.eventSourceUserData) != Inserter.ownEvent else { return }
+            if event.keyCode == 53 { if escapeTap == nil { onEscape?() } } else if heldKey == nil { onOtherKey?(event.timestamp) }
         }) { monitors.append(monitor) }
 
         var kinds = [kEventHotKeyPressed, kEventHotKeyReleased].map { EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32($0)) }

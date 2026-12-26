@@ -25,7 +25,7 @@ final class HotkeyMachineTests: XCTestCase {
         XCTAssertEqual(m.keyDown(at: 0.2), .handsFree)
         XCTAssertNil(m.keyUp(at: 0.3))
         XCTAssertNil(m.tapTimeout(at: 5))
-        XCTAssertNil(m.otherKeyDown(), "typing must not stop hands-free")
+        XCTAssertNil(m.otherKeyDown(at: 6), "typing must not stop hands-free")
         XCTAssertEqual(m.keyDown(at: 9), .finish)
         XCTAssertNil(m.keyUp(at: 9.1))
         XCTAssertEqual(m.keyDown(at: 10), .start)
@@ -36,13 +36,13 @@ final class HotkeyMachineTests: XCTestCase {
         XCTAssertEqual(m.keyDown(at: 0), .start)
         XCTAssertEqual(m.keyUp(at: 0.3), .handsFree)
         XCTAssertNil(m.tapTimeout(at: 5))
-        XCTAssertNil(m.otherKeyDown(), "typing must not stop it")
+        XCTAssertNil(m.otherKeyDown(at: 5.5), "typing must not stop it")
         XCTAssertEqual(m.keyDown(at: 6), .finish)
         XCTAssertNil(m.keyUp(at: 6.1))
         XCTAssertEqual(m.keyDown(at: 7), .start)
         XCTAssertEqual(m.keyUp(at: 9), .finish, "holding still works")
         _ = m.keyDown(at: 10)
-        XCTAssertEqual(m.otherKeyDown(), .cancel, "a shortcut is not a tap")
+        XCTAssertEqual(m.otherKeyDown(at: 10.1), .cancel, "a shortcut is not a tap")
         XCTAssertNil(m.keyUp(at: 10.1))
         _ = m.keyDown(at: 11); _ = m.keyUp(at: 11.1)
         XCTAssertEqual(m.escape(), .cancel)
@@ -51,16 +51,26 @@ final class HotkeyMachineTests: XCTestCase {
     func testShortcutUseCancels() {
         var m = HotkeyMachine()
         _ = m.keyDown(at: 0)
-        XCTAssertEqual(m.otherKeyDown(), .cancel)
+        XCTAssertEqual(m.otherKeyDown(at: 0.5), .cancel)
         XCTAssertNil(m.keyUp(at: 1), "release after a cancel must not finish")
         XCTAssertEqual(m.keyDown(at: 2), .start)
+    }
+
+    func testASlipWhileHoldingKeepsTheDictation() {
+        for tapStarts in [true, false] {
+            var m = HotkeyMachine(); m.tapStarts = tapStarts
+            _ = m.keyDown(at: 0)
+            XCTAssertNil(m.otherKeyDown(at: 5))
+            XCTAssertTrue(m.isRecording)
+            XCTAssertEqual(m.keyUp(at: 60), .finish)
+        }
     }
 
     func testEscapeCancelsEverywhere() {
         var held = HotkeyMachine(); _ = held.keyDown(at: 0)
         XCTAssertEqual(held.escape(), .cancel)
         XCTAssertNil(held.keyUp(at: 1))
-        var free = HotkeyMachine(); free.startedExternally()
+        var free = HotkeyMachine(); free.tapStarts = true; _ = free.keyDown(at: 0); _ = free.keyUp(at: 0.1)
         XCTAssertEqual(free.escape(), .cancel)
         XCTAssertNil(free.escape())
     }
@@ -204,6 +214,78 @@ final class WavTests: XCTestCase {
         // No close(), as after a crash.
         XCTAssertEqual(try WavWriter.readSamples(url: url).count, 480 * 50)
         withExtendedLifetime(writer) {}
+    }
+
+    func testAFileWithoutSoundIsEmptyNotBroken() throws {
+        let url = temporaryURL(); defer { try? FileManager.default.removeItem(at: url) }
+        try WavWriter(url: url).close()
+        XCTAssertEqual(try WavWriter.readSamples(url: url), [])
+        try Data().write(to: url)
+        XCTAssertEqual(try WavReader(url: url).count, 0)
+        try Data(repeating: 7, count: 100).write(to: url)
+        XCTAssertThrowsError(try WavReader(url: url))
+    }
+
+    func testReadsAPart() throws {
+        let url = temporaryURL(); defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try WavWriter(url: url)
+        try [Int16](0..<100).withUnsafeBufferPointer { try writer.append($0) }
+        let reader = try WavReader(url: url)
+        XCTAssertEqual(reader.samples(98..<500), [98, 99].map { Float($0) / 32768 })
+        XCTAssertEqual(reader.samples(500..<600), [])
+    }
+}
+
+final class TrackTests: XCTestCase {
+    private let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
+    override func tearDown() { try? FileManager.default.removeItem(at: url) }
+    private func add(_ count: Int, to track: Track, at now: TimeInterval) {
+        [Int16](repeating: 1000, count: count).withUnsafeBufferPointer { track.append($0, at: now) }
+    }
+
+    func testAMeetingThatWasCutOffGoesOnInStep() throws {
+        let first = try Track(url: url, elapsed: 0, now: 100)
+        add(16_000, to: first, at: 101)
+        // No close(): the helper crashed. It is back 3 seconds into the meeting, and sound comes half a second later.
+        let second = try Track(url: url, elapsed: 3, now: 50)
+        add(1_600, to: second, at: 50.6)
+        try second.close()
+        let samples = try WavWriter.readSamples(url: url)
+        XCTAssertEqual(samples.count, 57_600, "3.6 seconds in all")
+        XCTAssertTrue(samples[..<16_000].allSatisfy { $0 > 0 })
+        XCTAssertTrue(samples[16_000..<56_000].allSatisfy { $0 == 0 })
+        XCTAssertTrue(samples[56_000...].allSatisfy { $0 > 0 })
+    }
+
+    func testADictationHasNoGapsFilled() throws {
+        let track = try Track(url: url, elapsed: nil, now: 0)
+        add(100, to: track, at: 5)
+        XCTAssertEqual(try WavWriter.readSamples(url: url).count, 100)
+    }
+
+    /// The system refuses to let files grow past a limit, which looks the same as a full disk.
+    func testAFailedWriteIsReportedOnceAndLeavesWholeSamples() throws {
+        var before = rlimit()
+        getrlimit(RLIMIT_FSIZE, &before)
+        signal(SIGXFSZ, SIG_IGN)
+        defer { var old = before; setrlimit(RLIMIT_FSIZE, &old) }
+        let track = try Track(url: url, elapsed: 0, now: 0)
+        var problems: [String] = []
+        track.onFailure = { problems.append($0) }
+        add(1_600, to: track, at: 0.1)
+        var small = rlimit(rlim_cur: 44 + 3_200 + 1_001, rlim_max: before.rlim_max)
+        setrlimit(RLIMIT_FSIZE, &small)
+        add(1_600, to: track, at: 0.2)
+        add(1_600, to: track, at: 0.3)
+        XCTAssertEqual(problems.count, 1)
+        var old = before
+        setrlimit(RLIMIT_FSIZE, &old)
+        add(1_600, to: track, at: 1)
+        try track.close()
+        let samples = try WavWriter.readSamples(url: url)
+        XCTAssertEqual(samples.count, 16_000, "the lost part is silence")
+        XCTAssertTrue(samples[1_600..<14_400].allSatisfy { $0 == 0 })
+        XCTAssertTrue(samples[14_400...].allSatisfy { $0 > 0 })
     }
 }
 

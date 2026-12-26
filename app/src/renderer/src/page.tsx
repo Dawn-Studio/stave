@@ -22,7 +22,7 @@ function Ambient() {
 }
 
 export function Header({ children }: { children: ReactNode }) {
-  return <header className="drag relative isolate flex h-28 shrink-0 items-end gap-3 overflow-hidden border-b px-6 pb-5"><Ambient />{children}</header>
+  return <header className="drag relative isolate flex h-28 shrink-0 items-end gap-3 overflow-hidden border-b px-6 pb-5 short:h-[88px] short:pb-3"><Ambient />{children}</header>
 }
 
 export function PageHeader({ title, children }: { title: string; children?: ReactNode }) {
@@ -49,9 +49,9 @@ export function Section({ title, className, children }: { title: string; classNa
 /** A label followed by its value in an inset cell. */
 export function Chip({ label, children, className }: { label: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <span className={cn("inline-flex max-w-full items-center gap-1.5 bg-secondary p-0.5 pl-1.5 text-xs leading-4 font-medium whitespace-nowrap text-secondary-foreground", className)}>
+    <span className={cn("inline-flex max-w-full items-center gap-1.5 rounded-sm bg-secondary p-0.5 pl-1.5 text-xs leading-4 font-medium whitespace-nowrap text-secondary-foreground", className)}>
       <span className="truncate">{label}</span>
-      <span className="bg-background px-1.5 py-0.5 tabular-nums">{children}</span>
+      <span className="rounded-xs bg-background px-1.5 py-0.5 tabular-nums">{children}</span>
     </span>
   )
 }

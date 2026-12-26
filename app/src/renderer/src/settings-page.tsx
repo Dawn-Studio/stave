@@ -23,7 +23,7 @@ export function SettingsPage({ settings, status }: { settings: Settings; status:
       <div className="scroll min-h-0 flex-1 overflow-y-auto px-6">
         <Group title="Dictation">
           <HotkeysRow choice={choice} hotkeys={settings.hotkeys} globeKeyBusy={status.globeKeyBusy} onChange={(hotkeys) => set({ hotkeys })} />
-          <Choice label="How to use it" hint={settings.activation === "press" ? "Press again to finish. Holding works too." : "Release to finish. Double-tap for hands-free."} value={settings.activation} options={{ press: "Press once", hold: "Hold" }} onChange={(activation) => set({ activation })} />
+          <Choice label="How to use it" hint={settings.activation === "press" ? "Press again to finish. Holding works too. Another key within a second cancels." : "Release to finish. Double-tap for hands-free. Another key within a second cancels."} value={settings.activation} options={{ press: "Press once", hold: "Hold" }} onChange={(activation) => set({ activation })} />
           <Choice
             label="Microphone"
             hint={missing ? `Not connected. Using ${status.activeDevice}.` : settings.microphone ? undefined : `Using ${status.activeDevice || "none"}. Skips Bluetooth and virtual devices.`}
@@ -37,6 +37,7 @@ export function SettingsPage({ settings, status }: { settings: Settings; status:
           />
           <Choice label="Speech model" hint="Both run on this Mac. Audio is never uploaded." value={settings.model} options={MODEL_LABELS} onChange={(model) => set({ model })} />
           <Toggle label="Show words while you speak" hint="A preview above the pill. The inserted text is read once more at the end." checked={settings.liveWords} onChange={(liveWords) => set({ liveWords })} />
+          <Toggle label="Sound when recording starts and stops" checked={settings.sounds} onChange={(sounds) => set({ sounds })} />
           <Toggle label="Pause music while you dictate" hint="Spotify and Apple Music. macOS asks for permission the first time." checked={settings.pauseMusic} onChange={(pauseMusic) => set({ pauseMusic })} />
           <Row label="Paste the last dictation" hint={choice.problem("paste") ?? (choice.use === "paste" ? "A key with modifiers, such as Fn V. Esc cancels." : "Works in any app.")}>
             <div className="flex items-center gap-2">
@@ -50,7 +51,7 @@ export function SettingsPage({ settings, status }: { settings: Settings; status:
           <Toggle label="Add a space after each dictation" checked={settings.trailingSpace} onChange={(trailingSpace) => set({ trailingSpace })} />
         </Group>
         <Group title="Meetings">
-          <Toggle label="Write notes when a meeting ends" hint="Sends the transcript and your notes to Claude, through Claude Code on this Mac. Audio is never sent." checked={settings.autoNotes} onChange={(autoNotes) => set({ autoNotes })} />
+          <Toggle label="Write notes when a meeting ends" hint="For new meetings; you can choose again during each one. Sends the transcript and your notes to Claude, through Claude Code on this Mac. Audio is never sent. Whether Anthropic may train on it is set in your Claude account, under Privacy." checked={settings.autoNotes} onChange={(autoNotes) => set({ autoNotes })} />
         </Group>
         <Group title="Claude">
           <Toggle label="Let Claude search meetings" hint="Notes and transcripts. Only what Claude looks up is sent, and it cannot change anything." checked={settings.claudeMeetings} onChange={(claudeMeetings) => set({ claudeMeetings })} />
@@ -61,7 +62,7 @@ export function SettingsPage({ settings, status }: { settings: Settings; status:
           <Choice label="Appearance" value={settings.appearance} options={{ system: "Match macOS", light: "Light", dark: "Dark" }} onChange={(appearance) => set({ appearance })} />
         </Group>
         <Group title="This Mac">
-          <Choice label="Keep recordings" hint="Dictations and meetings. Text is always kept." value={String(settings.audioDays)} options={{ 7: "7 days", 30: "30 days", 90: "90 days", 0: "Forever" }} onChange={(days) => set({ audioDays: Number(days) })} />
+          <Choice label="Keep recordings" hint="Audio of dictations and meetings. Text is always kept." value={String(settings.audioDays)} options={{ 7: "7 days", 30: "30 days", 90: "90 days", 0: "Forever" }} onChange={(days) => set({ audioDays: Number(days) })} />
           <Toggle label="Open at login" checked={settings.openAtLogin} onChange={(openAtLogin) => set({ openAtLogin })} />
         </Group>
       </div>
@@ -153,7 +154,7 @@ function Choice<T extends string>({ label, hint, value, options, onChange }: { l
   return (
     <Row label={label} hint={hint} id={id}>
       <Select value={value} onValueChange={(next) => onChange(next as T)}>
-        <SelectTrigger id={id} size="sm" className="w-48"><SelectValue /></SelectTrigger>
+        <SelectTrigger id={id} className="w-48"><SelectValue /></SelectTrigger>
         <SelectContent position="popper">
           {(Object.entries(options) as [T, string][]).map(([key, text]) => <SelectItem key={key} value={key}>{text}</SelectItem>)}
         </SelectContent>

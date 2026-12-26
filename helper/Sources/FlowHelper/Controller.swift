@@ -4,7 +4,7 @@ import FlowCore
 
 /// Hotkey -> recording on disk -> transcript event. The app decides what text to insert and sends it back.
 final class Controller {
-    private struct Session { let id: String; let url: URL; let pid: pid_t?; let app: String; let bundleId: String }
+    private struct Session { let id: String; let url: URL; let pid: pid_t?; let app: String }
 
     private let recorder = Recorder()
     private let transcriber = Transcriber()
@@ -14,8 +14,11 @@ final class Controller {
     private var recordingsDirectory = FileManager.default.temporaryDirectory
     private var microphoneUID: String?
     private var modelPath: String?
+    /// Set as soon as a model is asked for, so that work arriving in the same moment waits for it.
+    private var modelLoad: Task<Void, Never>?
 
     private var liveWords = false
+    private var sounds = false
     private var previewTask: Task<Void, Never>?
 
     private let meeting = MeetingRecorder()
@@ -24,10 +27,16 @@ final class Controller {
     // Transcriptions run one at a time, in order.
     private var lastJob: Task<Void, Never>?
     private let tail: TimeInterval = 0.12
+    /// A forgotten hands-free dictation ends here. Its text is still made.
+    private let longestDictation: TimeInterval = 30 * 60
+    /// A cancelled recording longer than this is kept for a day, in case Esc was a mistake.
+    private let worthKeeping: Double = 5
 
     func start() {
-        recorder.onLevel = { IPC.send("level", ["value": $0]) }
-        recorder.onDeviceChange = { IPC.send("notice", ["message": "Microphone changed to \($0)"]) }
+        recorder.onLevel = { IPC.send(.level($0)) }
+        recorder.onDeviceChange = { IPC.send(.notice("Microphone changed to \($0)")) }
+        // The sound is also in memory, so the text is still made.
+        recorder.onFailure = { IPC.send(.notice("\($0). Only the text will be kept")) }
         hotkey.onDown = { [unowned self] in apply(machine.keyDown(at: $0)) }
         hotkey.onUp = { [unowned self] in
             apply(machine.keyUp(at: $0))
@@ -35,12 +44,12 @@ final class Controller {
                 apply(machine.tapTimeout(at: now))
             }
         }
-        hotkey.onOtherKey = { [unowned self] in apply(machine.otherKeyDown()) }
+        hotkey.onOtherKey = { [unowned self] in apply(machine.otherKeyDown(at: $0)) }
         hotkey.onEscape = { [unowned self] in apply(machine.escape()) }
         hotkey.onPaste = { [unowned self] in
             // It can begin with the keys of a hotkey. Then it was a shortcut, not a dictation.
-            apply(machine.otherKeyDown())
-            IPC.send("pasteLast")
+            apply(machine.otherKeyDown(at: now))
+            IPC.send(.pasteLast)
         }
         hotkey.start()
         IPC.listen(handler: { [unowned self] in handle($0) }, onClose: { [unowned self] in
@@ -48,7 +57,7 @@ final class Controller {
             hotkey.captureEscape(false)
             meeting.stop { [self] in recorder.stop(tail: 0) { _ in exit(0) } }
         })
-        IPC.send("started")
+        IPC.send(.started)
         sendStatus()
     }
 
@@ -59,7 +68,7 @@ final class Controller {
         case .start: begin()
         case .finish: finish()
         case .cancel: cancel()
-        case .handsFree: IPC.send("state", ["state": "handsFree"])
+        case .handsFree: IPC.send(.state(.handsFree))
         case nil: break
         }
     }
@@ -71,7 +80,7 @@ final class Controller {
         let id = UUID().uuidString
         let session = Session(
             id: id, url: recordingsDirectory.appendingPathComponent("\(id).wav"), pid: front?.processIdentifier,
-            app: front?.localizedName ?? "", bundleId: front?.bundleIdentifier ?? "")
+            app: front?.localizedName ?? "")
         do {
             try recorder.start(url: session.url, preferredUID: microphoneUID)
         } catch {
@@ -81,8 +90,15 @@ final class Controller {
         }
         self.session = session
         hotkey.captureEscape(true)
-        IPC.send("state", ["state": "recording", "id": id, "app": session.app, "bundleId": session.bundleId])
+        IPC.send(.state(.recording, id: id))
+        if sounds { NSSound(named: "Tink")?.play() }
         if liveWords { startPreview() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + longestDictation) { [self] in
+            guard self.session?.id == id else { return }
+            machine.reset()
+            finish()
+            IPC.send(.notice("Stopped after 30 minutes"))
+        }
     }
 
     /// Reads the open part of the recording a few times a second and reports the words so far.
@@ -95,187 +111,174 @@ final class Controller {
                 let start = reader.preview.windowStart
                 let samples = await withCheckedContinuation { next in recorder.samples(from: start) { next.resume(returning: $0) } }
                 guard !Task.isCancelled, await reader.step(samples), !Task.isCancelled else { continue }
-                IPC.send("live", ["text": reader.preview.text, "tentative": reader.preview.tentativeWords])
+                IPC.send(.live(text: reader.preview.text, tentative: reader.preview.tentativeWords))
             }
         }
     }
 
     private func cancel() {
-        hotkey.captureEscape(false)
-        previewTask?.cancel()
-        guard let session else { return }
-        self.session = nil
-        recorder.stop(tail: 0) { _ in try? FileManager.default.removeItem(at: session.url) }
-        IPC.send("state", ["state": "idle", "id": session.id])
-    }
-
-    /// An accidental press: no message, no history, no file.
-    private func discard(_ id: String, _ url: URL) {
-        try? FileManager.default.removeItem(at: url)
-        IPC.send("state", ["state": "idle", "id": id])
-    }
-
-    private func finish() {
-        hotkey.captureEscape(false)
-        previewTask?.cancel()
-        guard let session else { return }
-        self.session = nil
-        let releasedAt = now
-        recorder.stop(tail: tail) { [self] recording in
-            guard !AudioLevel.isAccident(recording.samples) else { return discard(session.id, session.url) }
-            IPC.send("state", ["state": "transcribing", "id": session.id])
-            let seconds = Double(recording.samples.count) / Double(WavWriter.sampleRate)
-            var fields: [String: Any] = [
-                "id": session.id, "path": session.url.path, "app": session.app, "bundleId": session.bundleId,
-                "seconds": seconds, "device": recording.device, "releasedAt": releasedAt,
-            ]
-            if let pid = session.pid { fields["pid"] = Int(pid) }
-            if let delay = recording.startDelayMs { fields["startDelayMs"] = delay }
-            transcribe(recording.samples, fields: fields)
+        guard let session = endSession() else { return }
+        recorder.stop(tail: 0) { [self] recording in
+            guard recording.seconds > worthKeeping, AudioLevel.verdict(recording.samples) == .speech else { return discard(session) }
+            var transcript = Event.Transcript(id: session.id, seconds: recording.seconds)
+            transcript.outcome = .cancelled
+            transcript.app = session.app
+            transcript.device = recording.device
+            IPC.send(.state(.idle, id: session.id))
+            IPC.send(.transcript(transcript))
         }
     }
 
-    private func transcribe(_ samples: [Float], fields: [String: Any]) {
-        let previous = lastJob
+    /// An accidental press: no message, no history, no file.
+    private func discard(_ session: Session) {
+        try? FileManager.default.removeItem(at: session.url)
+        IPC.send(.state(.idle, id: session.id))
+    }
+
+    private func endSession() -> Session? {
+        hotkey.captureEscape(false)
+        previewTask?.cancel()
+        defer { session = nil }
+        return session
+    }
+
+    private func finish() {
+        guard let session = endSession() else { return }
+        let releasedAt = now
+        recorder.stop(tail: tail) { [self] recording in
+            guard !AudioLevel.isAccident(recording.samples) else { return discard(session) }
+            IPC.send(.state(.transcribing, id: session.id))
+            IPC.log(String(format: "recorded %.1f s, microphone open after %.0f ms", recording.seconds, recording.startDelayMs ?? -1))
+            var transcript = Event.Transcript(id: session.id, seconds: recording.seconds)
+            transcript.app = session.app
+            transcript.pid = session.pid
+            transcript.device = recording.device
+            transcript.releasedAt = releasedAt
+            DispatchQueue.main.async { [self] in
+                if sounds { NSSound(named: "Pop")?.play() }
+                transcribe(recording.samples, transcript) { [self] in discard(session) }
+            }
+        }
+    }
+
+    /// `drop` is called instead of sending a result when a short recording turns out to hold no words.
+    private func transcribe(_ samples: [Float], _ transcript: Event.Transcript, drop: (() -> Void)? = nil) {
+        let previous = lastJob, load = modelLoad
         lastJob = Task { [self] in
             await previous?.value
-            var fields = fields
+            await load?.value
+            var transcript = transcript
             switch AudioLevel.verdict(samples) {
-            case .digitalSilence:
-                fields["outcome"] = "microphoneSilent"
-            case .quiet:
-                fields["outcome"] = "noSpeech"
+            case .digitalSilence: transcript.outcome = .microphoneSilent
+            case .quiet: transcript.outcome = .noSpeech
             case .speech:
                 do {
                     let output = try await transcriber.transcribe(samples)
-                    if output.text.isEmpty, fields["retry"] == nil, samples.count < AudioLevel.shortRecording,
-                       let id = fields["id"] as? String, let path = fields["path"] as? String {
-                        return discard(id, URL(fileURLWithPath: path))
-                    }
-                    fields["outcome"] = output.text.isEmpty ? "noSpeech" : "ok"
-                    fields["text"] = output.text
-                    fields["transcribeMs"] = output.milliseconds
+                    if output.text.isEmpty, samples.count < AudioLevel.shortRecording, let drop { return drop() }
+                    transcript.outcome = output.text.isEmpty ? .noSpeech : .ok
+                    transcript.text = output.text
+                    transcript.transcribeMs = output.milliseconds
                 } catch {
-                    fields["outcome"] = "failed"
-                    fields["message"] = error.localizedDescription
+                    transcript.outcome = .failed
+                    transcript.message = error.localizedDescription
                 }
             }
-            IPC.send("transcript", fields)
+            IPC.send(.transcript(transcript))
         }
     }
 
     private func processMeeting(_ id: String, folder: URL, speakerModel: String?) {
-        let previous = meetingJob
+        let previous = meetingJob, load = modelLoad
         meetingJob = Task(priority: .utility) { [transcriber] in
             await previous?.value
+            await load?.value
             do {
                 let result = try await MeetingProcessor.run(
                     folder: folder, transcriber: transcriber, speakerModel: speakerModel.map { URL(fileURLWithPath: $0) }
-                ) { IPC.send("meeting", ["id": id, "state": "progress", "value": $0]) }
-                IPC.send("meeting", ["id": id, "state": "ready", "lines": result.lines, "seconds": result.seconds,
-                                     "warning": result.warning as Any? ?? NSNull()])
+                ) { IPC.send(.meeting(id: id, .progress($0))) }
+                IPC.send(.meeting(id: id, .ready(lines: result.lines, seconds: result.seconds, warning: result.warning)))
             } catch {
-                IPC.send("meeting", ["id": id, "state": "failed", "message": error.localizedDescription])
+                IPC.send(.meeting(id: id, .failed(error.localizedDescription)))
             }
         }
     }
 
-    private func fail(_ message: String) { IPC.send("error", ["message": message]) }
+    private func fail(_ message: String) { IPC.send(.error(message)) }
 
     // MARK: Commands
 
-    private func handle(_ command: [String: Any]) {
-        switch command["cmd"] as? String {
-        case "configure": configure(command)
-        case "toggle":
-            if machine.isRecording {
-                machine.reset()
-                finish()
-            } else {
-                machine.startedExternally()
-                begin()
-                if session != nil { IPC.send("state", ["state": "handsFree"]) }
-            }
-        case "cancel":
-            machine.reset()
-            cancel()
-        case "insert":
-            guard let text = command["text"] as? String else { return }
-            let result = Inserter.insert(text, expectedPid: (command["pid"] as? Int).map(pid_t.init))
-            var fields: [String: Any] = ["id": command["id"] as? String ?? "", "result": result.rawValue]
-            if let releasedAt = command["releasedAt"] as? Double { fields["totalMs"] = (now - releasedAt) * 1000 }
-            IPC.send("inserted", fields)
-        case "retry":
-            guard let id = command["id"] as? String, let path = command["path"] as? String else { return }
+    private func handle(_ command: Command) {
+        switch command {
+        case .configure(let configuration): configure(configuration)
+        case .insert(let insertion):
+            let result = Inserter.insert(insertion.text, expectedPid: insertion.pid)
+            IPC.send(.inserted(id: insertion.id, result: result.rawValue, totalMs: insertion.releasedAt.map { (now - $0) * 1000 }))
+        case .retry(let id, let path):
+            let samples = try? WavWriter.readSamples(url: URL(fileURLWithPath: path))
+            var transcript = Event.Transcript(id: id, seconds: Double(samples?.count ?? 0) / 16_000)
+            transcript.retry = true
+            if let samples { return transcribe(samples, transcript) }
+            transcript.outcome = .failed
+            transcript.message = "The recording could not be read"
+            IPC.send(.transcript(transcript))
+        case .meetingStart(let id, let folder, let elapsed):
+            guard meeting.id == nil else { return }
             do {
-                let samples = try WavWriter.readSamples(url: URL(fileURLWithPath: path))
-                transcribe(samples, fields: [
-                    "id": id, "path": path, "retry": true, "seconds": Double(samples.count) / 16_000,
-                ])
+                let warning = try meeting.start(id: id, folder: URL(fileURLWithPath: folder), microphoneUID: microphoneUID, elapsed: elapsed)
+                IPC.send(.meeting(id: id, .recording(warning: warning)))
             } catch {
-                IPC.send("transcript", ["id": id, "retry": true, "outcome": "failed",
-                                        "message": "The recording could not be read"])
+                IPC.send(.meeting(id: id, .startFailed(error.localizedDescription)))
             }
-        case "meetingStart":
-            guard let id = command["id"] as? String, let folder = command["folder"] as? String, meeting.id == nil else { return }
-            do {
-                let warning = try meeting.start(id: id, folder: URL(fileURLWithPath: folder), microphoneUID: microphoneUID)
-                IPC.send("meeting", ["id": id, "state": "recording", "warning": warning as Any? ?? NSNull()])
-            } catch {
-                IPC.send("meeting", ["id": id, "state": "startFailed", "message": error.localizedDescription])
-            }
-        case "meetingStop":
+        case .meetingStop:
             guard let id = meeting.id else { return }
-            meeting.stop { IPC.send("meeting", ["id": id, "state": "stopped"]) }
-        case "meetingProcess":
-            guard let id = command["id"] as? String, let folder = command["folder"] as? String else { return }
-            processMeeting(id, folder: URL(fileURLWithPath: folder), speakerModel: command["speakerModel"] as? String)
-        case "chooseHotkey": chooseHotkey(for: (command["use"] as? String).flatMap(Hotkey.Use.init) ?? .dictate)
-        case "stopChoosingHotkey": hotkey.stopChoosing()
-        case "status": sendStatus()
-        case "requestPermission": requestPermission(command["name"] as? String)
-        default: IPC.log("unknown command")
+            meeting.stop { IPC.send(.meeting(id: id, .stopped)) }
+        case .meetingProcess(let id, let folder, let speakerModel):
+            processMeeting(id, folder: URL(fileURLWithPath: folder), speakerModel: speakerModel)
+        case .chooseHotkey(let use): chooseHotkey(for: use)
+        case .stopChoosingHotkey: hotkey.stopChoosing()
+        case .status: sendStatus()
+        case .requestPermission(let permission): requestPermission(permission)
         }
     }
 
-    private func configure(_ command: [String: Any]) {
-        if let path = command["recordingsDir"] as? String { recordingsDirectory = URL(fileURLWithPath: path) }
-        if let values = command["hotkeys"] as? [[String: Any]] {
-            func read(_ value: [String: Any]) -> Hotkey? { Hotkey(names: value["modifiers"] as? [String] ?? [], key: value["key"] as? Int) }
-            let next = values.compactMap(read), paste = (command["pasteHotkey"] as? [String: Any]).flatMap(read)
-            if next != hotkey.hotkeys || paste != hotkey.paste, let refused = hotkey.use(next, paste: paste).first { fail("macOS did not accept the hotkey \(refused.label)") }
-        }
-        if let value = command["tapStarts"] as? Bool { machine.tapStarts = value }
-        if command.keys.contains("microphone") { microphoneUID = command["microphone"] as? String }
-        if let value = command["liveWords"] as? Bool { liveWords = value }
-        let vocabulary = command["vocabulary"] as? [String]
-        let path = command["model"] as? String
-        let reload = path != nil && path != modelPath
-        if reload { modelPath = path }
-        Task { [transcriber] in
-            if let vocabulary { await transcriber.setVocabulary(vocabulary) }
-            guard reload, let path else { return }
-            IPC.send("model", ["state": "loading"])
+    private func configure(_ next: Command.Configuration) {
+        recordingsDirectory = URL(fileURLWithPath: next.recordingsDir)
+        if next.hotkeys != hotkey.hotkeys || next.pasteHotkey != hotkey.paste,
+           let refused = hotkey.use(next.hotkeys, paste: next.pasteHotkey).first { fail("macOS did not accept the hotkey \(refused.label)") }
+        machine.tapStarts = next.tapStarts
+        microphoneUID = next.microphone
+        liveWords = next.liveWords
+        sounds = next.sounds
+        let model = next.model == modelPath ? nil : next.model
+        if let model { modelPath = model }
+        let job = Task { @MainActor [transcriber] in
+            await transcriber.setVocabulary(next.vocabulary)
+            guard let model else { return }
+            IPC.send(.model(.loading))
+            let start = Date()
             do {
-                try await transcriber.load(directory: URL(fileURLWithPath: path))
-                IPC.send("model", ["state": "ready"])
+                try await transcriber.load(directory: URL(fileURLWithPath: model))
+                IPC.log(String(format: "speech model loaded in %.1f s", Date().timeIntervalSince(start)))
+                IPC.send(.model(.ready))
+            } catch is CancellationError {
+                // Another model was chosen in the meantime, and that one reports.
             } catch {
-                IPC.send("model", ["state": "failed", "message": error.localizedDescription])
+                // Forgotten, so that the next configure tries again.
+                if modelPath == model { modelPath = nil }
+                IPC.send(.model(.failed, message: error.localizedDescription))
             }
         }
+        if model != nil { modelLoad = job }
     }
 
     private func chooseHotkey(for use: Hotkey.Use) {
-        guard !machine.isRecording else { return IPC.send("hotkey", ["state": "cancelled"]) }
+        guard !machine.isRecording else { return IPC.send(.hotkey(.cancelled)) }
         hotkey.choose(for: use) { outcome in
             switch outcome {
-            case .progress(let keys): IPC.send("hotkey", ["state": "progress", "text": keys])
-            case .rejected(let why): IPC.send("hotkey", ["state": "rejected", "text": why])
-            case .cancelled: IPC.send("hotkey", ["state": "cancelled"])
-            case .done(let chosen):
-                IPC.send("hotkey", ["state": "done", "hotkey": [
-                    "modifiers": chosen.modifiers.map(\.rawValue).sorted(), "key": chosen.key.map { Int($0) } as Any? ?? NSNull(), "label": chosen.label,
-                ] as [String: Any]])
+            case .progress(let keys): IPC.send(.hotkey(.progress(keys)))
+            case .rejected(let why): IPC.send(.hotkey(.rejected(why)))
+            case .cancelled: IPC.send(.hotkey(.cancelled))
+            case .done(let chosen): IPC.send(.hotkey(.done(chosen, label: chosen.label)))
             }
         }
     }
@@ -289,27 +292,23 @@ final class Controller {
         case .notDetermined: microphone = "unknown"
         default: microphone = "denied"
         }
-        IPC.send("status", [
-            "microphone": microphone,
-            "insertion": Inserter.canPostEvents ? "granted" : "denied",
-            "systemAudio": SystemAudio.permission().rawValue,
-            "devices": AudioDevices.inputs().map { ["uid": $0.uid, "name": $0.name, "bluetooth": $0.isBluetooth] },
-            "globeKeyBusy": Hotkey.globeKeyDoesSomething,
-            "activeDevice": AudioDevices.resolve(preferredUID: microphoneUID)?.name ?? "",
-        ])
+        IPC.send(.status(.init(
+            microphone: microphone,
+            insertion: Inserter.canPostEvents ? "granted" : "denied",
+            systemAudio: SystemAudio.permission().rawValue,
+            devices: AudioDevices.inputs().map { .init(uid: $0.uid, name: $0.name) },
+            activeDevice: AudioDevices.resolve(preferredUID: microphoneUID)?.name ?? "",
+            globeKeyBusy: Hotkey.globeKeyDoesSomething)))
     }
 
-    private func requestPermission(_ name: String?) {
-        switch name {
-        case "microphone":
-            AVCaptureDevice.requestAccess(for: .audio) { _ in DispatchQueue.main.async { self.sendStatus() } }
-        case "systemAudio":
+    private func requestPermission(_ permission: Command.Permission) {
+        switch permission {
+        case .systemAudio:
             SystemAudio.requestPermission { DispatchQueue.main.async { self.sendStatus() } }
-        case "insertion":
+        case .insertion:
             _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary)
             CGRequestPostEventAccess()
             sendStatus()
-        default: break
         }
     }
 }

@@ -1,6 +1,7 @@
 import { join } from "node:path"
-import { BrowserWindow, screen, shell } from "electron"
+import { app, BrowserWindow, nativeTheme, screen, shell } from "electron"
 import type { PillState } from "@shared/types"
+import { PAGES } from "./pages"
 
 const preload = join(import.meta.dirname, "../preload/index.cjs")
 
@@ -10,14 +11,16 @@ function load(window: BrowserWindow, page: "index" | "pill") {
     return { action: "deny" }
   })
   window.webContents.on("will-navigate", (event) => event.preventDefault())
-  const server = process.env.ELECTRON_RENDERER_URL
+  const server = app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL
   if (server) void window.loadURL(`${server}/${page}.html`)
-  else void window.loadFile(join(import.meta.dirname, `../renderer/${page}.html`))
+  else void window.loadURL(`${PAGES}://${page}/${page}.html`)
 }
 
 export function createMainWindow(): BrowserWindow {
   const window = new BrowserWindow({
     width: 940, height: 660, minWidth: 720, minHeight: 480, show: false,
+    // Until the page is drawn, so that opening does not flash.
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0a0a0a" : "#ffffff",
     titleBarStyle: "hiddenInset", trafficLightPosition: { x: 18, y: 18 },
     webPreferences: { preload },
   })
@@ -62,8 +65,12 @@ export class Pill {
       })
       this.window.showInactive()
     }
-    if (state.kind === "message") this.hideTimer = setTimeout(() => this.show({ kind: "hidden" }), 3500)
+    // Long enough to notice it and read it, and longer for something that went wrong.
+    if (state.kind === "message") this.hideTimer = setTimeout(() => this.show({ kind: "hidden" }), Math.max(state.tone === "error" ? 6000 : 3500, 2000 + 60 * state.text.length))
   }
+
+  /** Whether a request comes from this window. */
+  owns(contents: Electron.WebContents) { return !this.window.isDestroyed() && contents === this.window.webContents }
 
   level(value: number) { if (this.window.isVisible()) this.window.webContents.send("level", value) }
   send(channel: string, value: unknown) { this.window.webContents.send(channel, value) }

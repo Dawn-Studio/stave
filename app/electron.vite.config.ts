@@ -5,11 +5,16 @@ import { defineConfig } from "electron-vite"
 
 const shared = resolve("src/shared")
 
+/** Only the development server needs a web socket. */
+const strictPolicy = {
+  name: "strict-policy",
+  apply: "build" as const,
+  transformIndexHtml: (html: string) => html.replace("connect-src 'self' ws:", "connect-src 'none'"),
+}
+
 export default defineConfig({
   main: {
     resolve: { alias: { "@shared": shared } },
-    // mcp.js is a program of its own, started by Claude.
-    build: { rollupOptions: { input: { index: resolve("src/main/index.ts"), mcp: resolve("src/main/mcp.ts") } } },
   },
   preload: {
     resolve: { alias: { "@shared": shared } },
@@ -18,7 +23,7 @@ export default defineConfig({
   },
   renderer: {
     resolve: { alias: { "@": resolve("src/renderer/src"), "@shared": shared } },
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), strictPolicy],
     build: {
       // The page only allows its own files, so small fonts must not become data: URLs.
       assetsInlineLimit: 0,

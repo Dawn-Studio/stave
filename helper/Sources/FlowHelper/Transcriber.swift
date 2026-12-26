@@ -17,21 +17,31 @@ actor Transcriber {
     /// macOS deletes the compiled model when the disk runs low and needs room to build it again.
     /// Its own error only says "unsupported model".
     private static func explain(_ error: Error) -> Error {
-        let home = URL(fileURLWithPath: NSHomeDirectory())
-        let free = try? home.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity
-        return (free ?? .max) < 2_000_000_000 ? Failure.diskFull : error
+        AvailableSpace.bytes < 2_000_000_000 ? Failure.diskFull : error
     }
 
     private var manager: AsrManager?
     private var vocabulary: [String] = []
+    private var loading: Task<Void, Error>?
+    private var loads = 0
 
     func load(directory: URL) async throws {
+        let task = Task { try await open(directory) }
+        loading = task
+        try await task.value
+    }
+
+    private func open(_ directory: URL) async throws {
+        loads += 1
+        let started = loads
         manager = nil
         // Ribbon 1 and Parakeet Ultra share Parakeet v3's layout.
         let models = try AsrModels.loadLocal(from: directory, version: .v3)
         let next = AsrManager(config: .default)
         try await next.loadModels(models)
         await next.setCustomVocabulary(vocabulary.map { CustomVocabularyTerm(text: $0) })
+        // While this one loaded, another may have been chosen.
+        guard started == loads else { throw CancellationError() }
         manager = next
         // The first run compiles for the Neural Engine; do it now, not on the first dictation.
         // A model that cannot run must not look ready.
@@ -61,6 +71,9 @@ actor Transcriber {
     }
 
     private func recognise(_ samples: [Float]) async throws -> ASRResult {
+        // Something said while the model is still loading waits for it.
+        var waited: Task<Void, Error>?
+        while manager == nil, let loading, loading != waited { waited = loading; _ = await loading.result }
         guard let manager else { throw Failure.notLoaded }
         // A little trailing silence keeps the last word; the model also rejects very short clips.
         let padded = samples + [Float](repeating: 0, count: max(4_000, 16_000 - samples.count))

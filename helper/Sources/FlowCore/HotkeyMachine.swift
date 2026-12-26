@@ -5,7 +5,7 @@ import Foundation
 /// - Hold the key: record while held, finish on release.
 /// - `tapStarts` on: a short tap starts hands-free, finish on the next press.
 /// - `tapStarts` off: a double-tap does that, and a single short tap is discarded.
-/// - Esc, or using the key in a shortcut (e.g. Option+E): discard.
+/// - Esc, or using the key in a shortcut (e.g. Option+E) right after pressing it: discard.
 public struct HotkeyMachine {
     public enum Action: Equatable { case start, finish, cancel, handsFree }
 
@@ -23,6 +23,8 @@ public struct HotkeyMachine {
     /// With `tapStarts`, a press up to this long still counts as a tap.
     public let longestTap: TimeInterval = 0.5
     public let doubleTapWindow: TimeInterval
+    /// Another key this soon after the hotkey makes it a shortcut.
+    let longestShortcut: TimeInterval = 1
 
     public init(minimumHold: TimeInterval = 0.25, doubleTapWindow: TimeInterval = 0.35) {
         self.minimumHold = minimumHold
@@ -83,10 +85,12 @@ public struct HotkeyMachine {
         return .cancel
     }
 
-    /// Another key went down. While holding, that means the user is using a shortcut, not dictating.
-    public mutating func otherKeyDown() -> Action? {
+    /// Another key went down. Soon after pressing the hotkey that means a shortcut, not a dictation. Later it is
+    /// a slip, and must not throw away what was said.
+    public mutating func otherKeyDown(at now: TimeInterval) -> Action? {
         switch state {
-        case .held:
+        case .held(let since):
+            guard now - since < longestShortcut else { return nil }
             state = .waitingForRelease
             return .cancel
         case .tapped:
@@ -110,9 +114,6 @@ public struct HotkeyMachine {
         }
     }
 
-    /// Hands-free recording ended for another reason (UI button, error).
+    /// The recording ended for another reason: an error, or it reached the longest length.
     public mutating func reset() { state = .idle }
-
-    /// Recording started from the UI: behaves like hands-free.
-    public mutating func startedExternally() { state = .handsFree(keyDown: false) }
 }

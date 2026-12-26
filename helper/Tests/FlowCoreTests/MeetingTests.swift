@@ -6,9 +6,11 @@ final class SpeechTests: XCTestCase {
         (0..<Int(seconds * 16_000)).map { sin(Float($0) * 0.2) * level }
     }
 
+    private func chunks(of audio: [Float]) -> [Range<Int>] { Speech.chunks(count: audio.count) { Array(audio[$0]) } }
+
     func testChunksSkipSilenceAndSplitLongSpeechAtTheQuietSpot() {
         let audio = tone(3, 0) + tone(2, 0.2) + tone(5, 0.0002) + tone(18, 0.2) + tone(0.3, 0.001) + tone(15, 0.2)
-        let chunks = Speech.chunks(audio)
+        let chunks = chunks(of: audio)
         XCTAssertEqual(chunks.count, 3)
         XCTAssertEqual(Double(chunks[0].lowerBound) / 16_000, 2.75, accuracy: 0.1)
         XCTAssertEqual(Double(chunks[1].upperBound) / 16_000, 28.15, accuracy: 0.15, "cut in the short pause")
@@ -17,8 +19,8 @@ final class SpeechTests: XCTestCase {
     }
 
     func testSilenceHasNoChunks() {
-        XCTAssertEqual(Speech.chunks(tone(10, 0)), [])
-        XCTAssertEqual(Speech.chunks([]), [])
+        XCTAssertEqual(chunks(of: tone(10, 0)), [])
+        XCTAssertEqual(chunks(of: []), [])
     }
 
     func testClockFillsOnlyRealGaps() {

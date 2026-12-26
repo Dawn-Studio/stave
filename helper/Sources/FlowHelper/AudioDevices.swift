@@ -1,4 +1,5 @@
 import CoreAudio
+import FlowCore
 import Foundation
 
 struct InputDevice {
@@ -16,6 +17,10 @@ struct InputDevice {
         transport == kAudioDeviceTransportTypeVirtual || transport == kAudioDeviceTransportTypeAggregate
             || transport == kAudioDeviceTransportTypeAutoAggregate
     }
+}
+
+func check(_ status: OSStatus, _ what: String) throws {
+    guard status == noErr else { throw Track.Failure("Could not \(what) (error \(status))") }
 }
 
 enum AudioDevices {
@@ -38,6 +43,12 @@ enum AudioDevices {
         var size = UInt32(MemoryLayout<UInt32>.size)
         var value: UInt32 = 0
         return AudioObjectGetPropertyData(id, &address, 0, nil, &size, &value) == noErr ? value : nil
+    }
+
+    /// Whether an app is using the output device.
+    static var isPlaying: Bool {
+        number(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultOutputDevice)
+            .flatMap { number($0, kAudioDevicePropertyDeviceIsRunningSomewhere) } == 1
     }
 
     static func inputs() -> [InputDevice] {

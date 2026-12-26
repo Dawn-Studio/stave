@@ -1,12 +1,12 @@
 import type { DatabaseSync } from "node:sqlite"
+import { speakerName } from "@shared/format"
 import type { MeetingContent } from "./meeting-files"
-import { speakerName } from "./notes"
 
-/** Raise this when the way passages are cut changes: the app then builds the index again. */
-export const INDEX_VERSION = 1
+/** Raise this when the way passages are cut or stored changes: the app then builds the index again. */
+export const INDEX_VERSION = 2
 
 export const SECTIONS = ["summary", "topics", "decisions", "next_steps", "questions", "my_notes", "transcript"] as const
-export type Section = (typeof SECTIONS)[number]
+type Section = (typeof SECTIONS)[number]
 
 export interface Passage { kind: Section | "dictation"; title: string; label: string; text: string; lines: string }
 export interface Match extends Passage { source: "meeting" | "dictation"; parent: string; at: number; snippet: string }
@@ -45,18 +45,41 @@ export function meetingPassages(meeting: MeetingContent): Passage[] {
 }
 
 export function createIndex(db: DatabaseSync) {
-  db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS passages USING fts5(
+  db.exec(`CREATE VIRTUAL TABLE passages USING fts5(
     title, label, text, source UNINDEXED, parent UNINDEXED, at UNINDEXED, kind UNINDEXED, lines UNINDEXED,
-    tokenize = "porter unicode61 remove_diacritics 2")`)
+    tokenize = "porter unicode61 remove_diacritics 2");
+    INSERT INTO passages (passages, rank) VALUES ('secure-delete', 1)`) // Deleted words leave the file at once.
 }
 
 export function removePassages(db: DatabaseSync, parent: string) { db.prepare("DELETE FROM passages WHERE parent = ?").run(parent) }
 
 export function savePassages(db: DatabaseSync, source: "meeting" | "dictation", parent: string, at: number, passages: Passage[]) {
-  removePassages(db, parent)
-  const insert = db.prepare("INSERT INTO passages (title, label, text, source, parent, at, kind, lines) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-  for (const passage of passages) insert.run(passage.title, passage.label, passage.text, source, parent, at, passage.kind, passage.lines)
+  // All or nothing. A savepoint also works inside a transaction.
+  db.exec("SAVEPOINT passages")
+  try {
+    removePassages(db, parent)
+    const insert = db.prepare("INSERT INTO passages (title, label, text, source, parent, at, kind, lines) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    for (const passage of passages) insert.run(passage.title, passage.label, passage.text, source, parent, at, passage.kind, passage.lines)
+    db.exec("RELEASE passages")
+  } catch (error) {
+    db.exec("ROLLBACK TO passages; RELEASE passages")
+    throw error
+  }
 }
+
+/** The first passage of each meeting that holds exactly these characters, for searching while typing. */
+export function findInMeetings(db: DatabaseSync, query: string): Map<string, string> {
+  const rows = db.prepare("SELECT parent, text FROM passages WHERE source = 'meeting' AND contains(text, ?) ORDER BY rowid DESC")
+    .all(query.toLowerCase()) as { parent: string; text: string }[]
+  return new Map(rows.map(({ parent, text }) => {
+    const at = Math.max(0, text.toLowerCase().indexOf(query.toLowerCase()))
+    const start = at < 60 ? 0 : text.indexOf(" ", at - 50) + 1
+    return [parent, `${start ? "…" : ""}${text.slice(start, at + query.length + 80).replace(/\s+/g, " ")}${text.length > at + query.length + 80 ? "…" : ""}`]
+  }))
+}
+
+/** Matches the text anywhere, with % and _ as plain characters. */
+const like = (text: string) => `%${text.replace(/[\\%_]/g, "\\$&")}%`
 
 const COMMON = new Set("a an and are as at be but by did do does for from had has have how i in is it of on or our say said that the their they this to was we were what when where which who why will with you your about me my".split(" "))
 
@@ -73,8 +96,14 @@ export function terms(query: string): string[] {
 
 interface Found { rowid: number; parent: string }
 
-/** Best passages first, grouped so that one long meeting cannot fill the page. Without a query: newest first. */
-export function searchPassages(db: DatabaseSync, options: SearchOptions): { groups: Group[]; total: number } {
+/** More matches than this are not looked at. */
+const ENOUGH = 5000
+
+/**
+ * Best passages first, grouped so that one long meeting cannot fill the page. Without a query: newest first.
+ * complete is false when there was more than could be counted.
+ */
+export function searchPassages(db: DatabaseSync, options: SearchOptions): { groups: Group[]; total: number; complete: boolean } {
   const filters = [`source IN (${options.sources.map(() => "?").join(", ")})`]
   const values: (string | number)[] = [...options.sources]
   const filter = (sql: string, value: string | number | undefined) => { if (value !== undefined) { filters.push(sql); values.push(value) } }
@@ -82,13 +111,15 @@ export function searchPassages(db: DatabaseSync, options: SearchOptions): { grou
   filter("at >= ?", options.from)
   filter("at < ?", options.to)
   // For dictations the label is the app they were spoken into.
-  filter("source = 'dictation' AND label LIKE ? ESCAPE '\\'", options.app && `%${options.app.replace(/[\\%_]/g, "\\$&")}%`)
+  filter("source = 'dictation' AND label LIKE ? ESCAPE '\\'", options.app && like(options.app))
   const where = filters.join(" AND ")
 
   const words = terms(options.query ?? "")
-  const find = (match: string) => db.prepare(`SELECT rowid, parent FROM passages WHERE passages MATCH ? AND ${where} ORDER BY bm25(passages, 3, 2, 1), at DESC LIMIT 2000`).all(match, ...values) as unknown as Found[]
+  const find = (match: string) => db.prepare(`SELECT rowid, parent FROM passages WHERE passages MATCH ? AND ${where} ORDER BY bm25(passages, 3, 2, 1), at DESC LIMIT ${ENOUGH}`).all(match, ...values) as unknown as Found[]
   const grouped = new Map<string, { rows: number[]; match: string | null; partial: boolean }>()
+  let complete = true
   const collect = (rows: Found[], match: string | null, partial: boolean) => {
+    complete &&= rows.length < ENOUGH
     const known = new Set(grouped.keys())
     for (const { rowid, parent } of rows) {
       if (known.has(parent)) continue
@@ -106,7 +137,7 @@ export function searchPassages(db: DatabaseSync, options: SearchOptions): { grou
   } else if (!options.query?.trim()) {
     // Just looking around: one line per meeting is enough, unless a section was asked for.
     const overview = options.section ? "" : "AND (kind IN ('dictation', 'summary') OR parent NOT IN (SELECT parent FROM passages WHERE kind = 'summary'))"
-    collect(db.prepare(`SELECT rowid, parent FROM passages WHERE ${where} ${overview} ORDER BY at DESC, rowid LIMIT 5000`).all(...values) as unknown as Found[], null, false)
+    collect(db.prepare(`SELECT rowid, parent FROM passages WHERE ${where} ${overview} ORDER BY at DESC, rowid LIMIT ${ENOUGH}`).all(...values) as unknown as Found[], null, false)
   }
 
   const page = [...grouped].slice(options.offset, options.offset + options.limit)
@@ -120,5 +151,5 @@ export function searchPassages(db: DatabaseSync, options: SearchOptions): { grou
     const matches = shown.flatMap((rowid) => found.filter((row) => row.rowid === rowid))
     return { parent, source: matches[0]!.source, at: matches[0]!.at, matches, more: rows.length - shown.length, partial }
   })
-  return { groups, total: grouped.size }
+  return { groups, total: grouped.size, complete }
 }

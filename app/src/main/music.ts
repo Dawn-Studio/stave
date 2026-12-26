@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process"
 import { userInfo } from "node:os"
 import { promisify } from "node:util"
+import { log } from "./log"
 
 const run = promisify(execFile)
 const PLAYERS = ["Spotify", "Music"] as const
@@ -16,7 +17,7 @@ export interface Players {
 const script = async (source: string) => (await run("osascript", ["-e", source], { timeout: 3000 })).stdout.trim()
 
 /** Only ever talks to a player that is already running: naming a closed app in AppleScript would open it. */
-export const macPlayers: Players = {
+const macPlayers: Players = {
   running: async () => {
     // pgrep exits with 1 when nothing matches.
     const names = await run("pgrep", ["-xl", "-U", String(userInfo().uid), PLAYERS.join("|")], { timeout: 1000 }).then((result) => result.stdout, () => "")
@@ -51,7 +52,7 @@ export class Music {
   private want(paused: boolean) {
     this.wanted = paused
     // One change at a time, so a quick release never overtakes the pause it belongs to.
-    this.queue = this.queue.then(() => this.apply()).catch((error: Error) => console.error("music:", error.message))
+    this.queue = this.queue.then(() => this.apply()).catch((error: Error) => log(`music: ${error.message}`))
   }
 
   private async apply() {

@@ -82,6 +82,4 @@ public enum MeetingTranscript {
         }.count
         return Double(matches) >= Double(phrase.count) * (short ? 1 : 0.7)
     }
-
-    private static func key(_ word: String) -> String { word.lowercased().filter { $0.isLetter || $0.isNumber } }
 }

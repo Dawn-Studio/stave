@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron"
-import type { FlowApi } from "@shared/types"
+import type { Requests } from "@shared/types"
 
 const call = (name: string) => (...args: unknown[]) => ipcRenderer.invoke(name, ...args)
 const on = (channel: string) => (listener: (value: unknown) => void) => {
@@ -9,10 +9,10 @@ const on = (channel: string) => (listener: (value: unknown) => void) => {
 }
 
 const requests = [
-  "getSettings", "updateSettings", "getStatus", "requestPermission", "listDictations", "getStats", "copy", "retry",
-  "removeDictation", "listDictionary", "addDictionary", "removeDictionary", "toggleRecording", "chooseHotkey", "stopChoosingHotkey",
-  "startMeeting", "stopMeeting", "listMeetings", "getMeeting", "updateMeeting", "transcribeMeeting", "writeNotes", "copyNotes", "showMeeting", "removeMeeting",
-] as const satisfies readonly (keyof FlowApi)[]
+  "getSettings", "updateSettings", "getStatus", "requestPermission", "reloadModel", "showLog", "listDictations", "getStats", "copy", "retry",
+  "removeDictation", "listDictionary", "addDictionary", "removeDictionary", "chooseHotkey", "stopChoosingHotkey",
+  "startMeeting", "stopMeeting", "listMeetings", "getMeeting", "updateMeeting", "correctLine", "correctNote", "transcribeMeeting", "writeNotes", "copyNotes", "showMeeting", "removeMeeting",
+] as const satisfies readonly (keyof Requests)[]
 
 contextBridge.exposeInMainWorld("flow", {
   ...Object.fromEntries(requests.map((name) => [name, call(name)])),
@@ -26,4 +26,5 @@ contextBridge.exposeInMainWorld("flow", {
   onMeetings: on("meetings"),
   onMeetingLevel: on("meetingLevel"),
   onMeetingProgress: on("meetingProgress"),
+  onPage: on("page"),
 })

@@ -1,7 +1,8 @@
-import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, beforeEach, expect, it } from "vitest"
+import { DatabaseSync } from "node:sqlite"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { DEFAULT_SETTINGS } from "@shared/types"
 import { Store } from "./store"
 
@@ -52,4 +53,86 @@ it("reports a median of recent dictations", () => {
 it("is private to this user", () => {
   expect(statSync(join(dir, "flow.db")).mode & 0o777).toBe(0o600)
   expect(statSync(store.recordingsDir).mode & 0o777).toBe(0o700)
+})
+
+const sql = (text: string) => { const db = new DatabaseSync(join(dir, "flow.db")); db.exec(text); db.close() }
+const reopen = (between = () => {}) => { store.close(); between(); store = new Store(dir) }
+
+it("brings a database from the first version up to date and keeps what is in it", () => {
+  save("a")
+  store.close()
+  // As the first version left it.
+  sql("ALTER TABLE meetings DROP COLUMN auto_notes; DELETE FROM settings WHERE key = 'indexVersion'; PRAGMA user_version = 1")
+  sql(`INSERT INTO meetings VALUES ('M', 'Old call', 1, 60, 'ready', NULL, 'none', NULL, '', '{}')`)
+  store = new Store(dir)
+  store.rebuildIndex(() => [{ title: "Old call", label: "", text: "budget", kind: "transcript", lines: "1" }] as never)
+  expect(store.list("", 5)).toMatchObject([{ id: "a", text: "text a" }])
+  expect(store.meetings()).toMatchObject([{ id: "M", autoNotes: true }])
+  expect(store.meetings("budget")).toMatchObject([{ id: "M", match: "budget" }])
+  expect(store.search({ query: "text", sources: ["dictation"], limit: 5, offset: 0, perMeeting: 3 }).total).toBe(1)
+})
+
+it("does not touch a database from a newer version", () => {
+  store.close()
+  sql("PRAGMA user_version = 99")
+  expect(() => new Store(dir)).toThrow("newer version")
+  sql("PRAGMA user_version = 2")
+  store = new Store(dir)
+})
+
+it("puts the copy back when the database is damaged, and keeps the damaged file", () => {
+  save("a")
+  store.backup()
+  reopen(() => writeFileSync(join(dir, "flow.db"), Buffer.alloc(20_000, 7)))
+  expect(store.restored).toBe(true)
+  expect(store.list("", 5)).toMatchObject([{ id: "a" }])
+  expect(readdirSync(dir)).toContain("flow.damaged.db")
+  expect(statSync(join(dir, "flow.backup.db")).mode & 0o777).toBe(0o600)
+})
+
+it("deleted words are gone from every file", () => {
+  save("a", { text: "zebracrossing", raw: "zebracrossing" })
+  save("b")
+  store.backup()
+  const holds = () => readdirSync(dir).filter((name) => statSync(join(dir, name)).isFile() && readFileSync(join(dir, name)).includes("zebracross"))
+  expect(holds()).not.toEqual([])
+  store.remove("a")
+  store.backup()
+  expect(holds()).toEqual([])
+})
+
+it("a value that makes no sense becomes the default", () => {
+  store.updateSettings({ audioDays: 7 })
+  reopen(() => sql(`INSERT OR REPLACE INTO settings VALUES ('hotkeys', '[]'), ('theme', '"gone"'), ('liveWords', 'not json')`))
+  expect(store.getSettings()).toEqual({ ...DEFAULT_SETTINGS, audioDays: 7 })
+})
+
+it("keeps the text when the search index cannot be written", () => {
+  vi.spyOn(store as unknown as { indexDictation(): void }, "indexDictation").mockImplementation(() => { throw new Error("broken") })
+  save("a")
+  expect(store.list("", 5)).toHaveLength(1)
+  reopen()
+  store.rebuildIndex(() => [])
+  expect(store.search({ query: "text", sources: ["dictation"], limit: 5, offset: 0, perMeeting: 3 }).total).toBe(1)
+})
+
+it("cancelled dictations go after a day", () => {
+  save("old", { outcome: "cancelled", createdAt: Date.now() - 2 * 86_400_000 }); save("new", { outcome: "cancelled" })
+  expect(store.expireCancelled()).toBe(1)
+  expect(store.list("", 5).map((d) => d.id)).toEqual(["new"])
+})
+
+it("finds words in any alphabet, whatever the capitals", () => {
+  save("a", { text: "Проверь тесты" })
+  expect(store.list("ПРОВЕРЬ", 10)).toHaveLength(1)
+  expect(store.list("missing", 10)).toEqual([])
+})
+
+it("removes a damaged database after a month", () => {
+  const file = join(dir, "flow.damaged.db")
+  writeFileSync(file, "x")
+  store.expireDamaged()
+  expect(existsSync(file)).toBe(true)
+  store.expireDamaged(Date.now() + 31 * 86_400_000)
+  expect(existsSync(file)).toBe(false)
 })

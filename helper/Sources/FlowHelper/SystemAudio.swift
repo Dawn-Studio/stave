@@ -8,6 +8,8 @@ final class SystemAudio {
     enum Permission: String { case granted, denied, unknown }
 
     var onLevel: ((Float) -> Void)?
+    /// The sound of the call is being lost. Called once each time that happens.
+    var onFailure: ((String) -> Void)?
 
     private let work = DispatchQueue(label: "own-flow.system-audio", qos: .userInitiated)
     private var tap = AudioObjectID(kAudioObjectUnknown)
@@ -15,23 +17,27 @@ final class SystemAudio {
     private var proc: AudioDeviceIOProcID?
     private var converter: AVAudioConverter?
     private var format: AVAudioFormat?
-    private var writer: WavWriter?
-    private var written = 0
-    private var startedAt: TimeInterval = 0
+    private var track: Track?
     private var lastBufferAt: TimeInterval = 0
     private var levelTick = 0
     private var watchdog: DispatchSourceTimer?
     private var permissionAtStart = Permission.unknown
+    private var lost = false
 
     private static let output = AVAudioFormat(
         commonFormat: .pcmFormatInt16, sampleRate: Double(WavWriter.sampleRate), channels: 1, interleaved: true)!
 
-    /// Asks macOS for the current state without showing a prompt. There is no public call for this.
-    static func permission() -> Permission {
-        typealias Preflight = @convention(c) (CFString, CFDictionary?) -> Int
+    private typealias Preflight = @convention(c) (CFString, CFDictionary?) -> Int
+    private static let preflight: Preflight? = {
         guard let library = dlopen("/System/Library/PrivateFrameworks/TCC.framework/Versions/A/TCC", RTLD_NOW),
-              let symbol = dlsym(library, "TCCAccessPreflight") else { return .unknown }
-        switch unsafeBitCast(symbol, to: Preflight.self)("kTCCServiceAudioCapture" as CFString, nil) {
+              let symbol = dlsym(library, "TCCAccessPreflight") else { return nil }
+        return unsafeBitCast(symbol, to: Preflight.self)
+    }()
+
+    /// Asks macOS for the current state without showing a prompt. There is no public call for this, so an update of
+    /// macOS can take it away; the answer is then "unknown" and recording still works.
+    static func permission() -> Permission {
+        switch preflight?("kTCCServiceAudioCapture" as CFString, nil) {
         case 0: return .granted
         case 1: return .denied
         default: return .unknown
@@ -47,18 +53,18 @@ final class SystemAudio {
         }
     }
 
-    func start(url: URL) throws {
+    func start(url: URL, elapsed: TimeInterval) throws {
         try work.sync {
-            writer = try WavWriter(url: url)
-            written = 0
-            startedAt = ProcessInfo.processInfo.systemUptime
+            track = try Track(url: url, elapsed: elapsed, now: ProcessInfo.processInfo.systemUptime)
+            track?.onFailure = onFailure
             do { try open() } catch {
                 close()
-                try? writer?.close()
-                writer = nil
-                try? FileManager.default.removeItem(at: url)
+                try? track?.close()
+                track = nil
+                if elapsed == 0 { try? FileManager.default.removeItem(at: url) }
                 throw error
             }
+            lost = false
             startWatchdog()
         }
     }
@@ -68,8 +74,8 @@ final class SystemAudio {
             watchdog?.cancel()
             watchdog = nil
             close()
-            do { try writer?.close() } catch { IPC.log("closing system audio failed: \(error)") }
-            writer = nil
+            do { try track?.close() } catch { IPC.log("closing system audio failed: \(error.localizedDescription)") }
+            track = nil
             completion()
         }
     }
@@ -88,7 +94,7 @@ final class SystemAudio {
         var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
         try check(AudioObjectGetPropertyData(tap, &address, 0, nil, &size, &stream), "read the call's audio format")
         guard let format = AVAudioFormat(streamDescription: &stream) else {
-            throw Recorder.Failure(message: "The call's audio format is not supported")
+            throw Track.Failure("The call's audio format is not supported")
         }
         self.format = format
         converter = AVAudioConverter(from: format, to: Self.output)
@@ -126,7 +132,7 @@ final class SystemAudio {
     }
 
     private func consume(_ input: UnsafePointer<AudioBufferList>) {
-        guard let format, let converter, writer != nil,
+        guard let format, let converter, let track,
               let source = AVAudioPCMBuffer(pcmFormat: format, bufferListNoCopy: input), source.frameLength > 0 else { return }
         lastBufferAt = ProcessInfo.processInfo.systemUptime
         let capacity = AVAudioFrameCount(Double(source.frameLength) * 16_000 / format.sampleRate) + 32
@@ -138,38 +144,35 @@ final class SystemAudio {
             return source
         }
         guard result.frameLength > 0, let data = result.int16ChannelData?[0] else { return }
-        append(UnsafeBufferPointer(start: data, count: Int(result.frameLength)))
-    }
-
-    private func append(_ block: UnsafeBufferPointer<Int16>) {
-        do {
-            let gap = TrackClock.missingSamples(elapsed: lastBufferAt - startedAt, written: written, incoming: block.count)
-            if gap > 0 { try writer?.appendSilence(gap); written += gap }
-            try writer?.append(block)
-            written += block.count
-        } catch { IPC.log("writing system audio failed: \(error)") }
+        let block = UnsafeBufferPointer(start: data, count: Int(result.frameLength))
+        track.append(block, at: lastBufferAt)
         levelTick += 1
         if levelTick % 8 == 0 { onLevel?(AudioLevel.rms(block)) }
     }
 
-    /// Opens the tap again after the output device changed, or once permission is given.
+    /// Opens the tap again when it went quiet while the Mac plays something, for example after the output device
+    /// changed, or once permission is given. A Mac that plays nothing delivers nothing, and that is fine.
     private func startWatchdog() {
         let timer = DispatchSource.makeTimerSource(queue: work)
         timer.schedule(deadline: .now() + 2, repeating: 2)
         timer.setEventHandler { [weak self] in
             guard let self else { return }
-            let stalled = ProcessInfo.processInfo.systemUptime - self.lastBufferAt > 4
+            let stalled = ProcessInfo.processInfo.systemUptime - self.lastBufferAt > 4 && (self.lost || AudioDevices.isPlaying)
             let allowed = self.permissionAtStart != .granted && Self.permission() == .granted
             guard stalled || allowed else { return }
             self.close()
-            do { try self.open() } catch { IPC.log("system audio restart failed: \(error.localizedDescription)") }
+            do {
+                try self.open()
+                self.lost = false
+                IPC.log("system audio opened again")
+            } catch {
+                IPC.log("system audio restart failed: \(error.localizedDescription)")
+                if !self.lost { self.onFailure?("The sound of this Mac stopped. \(error.localizedDescription)") }
+                self.lost = true
+            }
             self.lastBufferAt = ProcessInfo.processInfo.systemUptime
         }
         timer.resume()
         watchdog = timer
-    }
-
-    private func check(_ status: OSStatus, _ what: String) throws {
-        guard status == noErr else { throw Recorder.Failure(message: "Could not \(what) (error \(status))") }
     }
 }

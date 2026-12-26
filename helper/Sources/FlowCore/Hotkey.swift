@@ -1,6 +1,6 @@
 import Foundation
 
-public enum Modifier: String, CaseIterable {
+public enum Modifier: String, CaseIterable, Sendable {
     case leftControl, rightControl, leftOption, rightOption, leftShift, rightShift, leftCommand, rightCommand, fn
     /// Either side. Used in combinations.
     case control, option, shift, command

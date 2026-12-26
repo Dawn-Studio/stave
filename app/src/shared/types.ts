@@ -14,7 +14,6 @@ export type HotkeyChoice =
   | { state: "progress" | "rejected"; text: string }
   | { state: "done"; hotkey: Hotkey }
   | { state: "cancelled" }
-export const RIGHT_OPTION: Hotkey = { modifiers: ["rightOption"], key: null, label: "Right Option ⌥" }
 
 export interface Settings {
   /** Each one starts a dictation. Never empty. */
@@ -30,6 +29,8 @@ export interface Settings {
   trailingSpace: boolean
   /** Show the words above the pill while speaking. */
   liveWords: boolean
+  /** A short sound when recording starts and stops. */
+  sounds: boolean
   /** Pause Spotify and Apple Music while dictating. */
   pauseMusic: boolean
   /** Send the transcript to Claude for notes as soon as a meeting is transcribed. */
@@ -45,7 +46,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  hotkeys: [RIGHT_OPTION],
+  hotkeys: [{ modifiers: ["rightOption"], key: null, label: "Right Option ⌥" }],
   pasteHotkey: { modifiers: ["control", "option"], key: 9, label: "⌃⌥ V" },
   activation: "press",
   microphone: null,
@@ -53,6 +54,7 @@ export const DEFAULT_SETTINGS: Settings = {
   removeFillers: true,
   trailingSpace: true,
   liveWords: true,
+  sounds: false,
   pauseMusic: true,
   autoNotes: true,
   claudeMeetings: true,
@@ -63,8 +65,9 @@ export const DEFAULT_SETTINGS: Settings = {
   openAtLogin: false,
 }
 
-export type InsertResult = "typed" | "pasted" | "unread" | "copied" | "targetChanged"
-export type Outcome = "ok" | "noSpeech" | "microphoneSilent" | "failed"
+export type InsertResult = "typed" | "pasted" | "unread" | "interrupted" | "copied" | "targetChanged"
+/** cancelled: stopped with Esc after more than a few seconds. Kept for a day. */
+export type Outcome = "ok" | "noSpeech" | "microphoneSilent" | "failed" | "cancelled"
 
 export interface Dictation {
   id: string
@@ -97,7 +100,7 @@ export type MeetingState = "recording" | "processing" | "ready" | "failed"
 
 export interface TranscriptLine { speaker: string; start: number; end: number; text: string }
 export interface NotePoint { text: string; lines: number[] }
-export interface NextStep extends NotePoint { owner: string; due: string }
+interface NextStep extends NotePoint { owner: string; due: string }
 export interface MeetingNotes {
   title: string
   summary: string
@@ -120,13 +123,18 @@ export interface Meeting {
   myNotes: string
   /** Names given to "me", "1", "2"... */
   speakers: Record<string, string>
+  /** Send this one to Claude for notes when it is transcribed. */
+  autoNotes: boolean
 }
+/** With the words that were found when the search matched the notes or the transcript. */
+export interface FoundMeeting extends Meeting { match: string | null }
+export type MeetingChange = Partial<Pick<Meeting, "title" | "myNotes" | "speakers" | "autoNotes">>
 export interface MeetingDetail extends Meeting { lines: TranscriptLine[]; notes: MeetingNotes | null; hasAudio: boolean }
 export interface MeetingLevel { mic: number; system: number }
 
 export interface Stats { words: number; count: number; medianMs: number | null }
 
-export interface InputDevice { uid: string; name: string; bluetooth: boolean }
+interface InputDevice { uid: string; name: string }
 
 export interface HelperStatus {
   running: boolean
@@ -143,8 +151,9 @@ export interface HelperStatus {
 
 export type PillState =
   | { kind: "hidden" }
-  | { kind: "recording"; handsFree: boolean }
-  /** loading: the speech model is still starting, which can take half a minute the first time. */
+  /** note: something to know that must not hide the recording. */
+  | { kind: "recording"; handsFree: boolean; note?: string }
+  /** loading: the speech model is still starting. */
   | { kind: "transcribing"; loading: boolean }
   | { kind: "message"; text: string; tone: "info" | "error" }
 
@@ -154,6 +163,10 @@ export interface FlowApi {
   updateSettings(change: Partial<Settings>): Promise<Settings>
   getStatus(): Promise<HelperStatus>
   requestPermission(name: "microphone" | "insertion" | "systemAudio"): Promise<void>
+  /** Tries the speech model again after it failed or was not there. */
+  reloadModel(): Promise<void>
+  /** In the Finder. */
+  showLog(): Promise<void>
   listDictations(query: string, limit: number): Promise<Dictation[]>
   getStats(): Promise<Stats>
   copy(text: string): Promise<void>
@@ -162,16 +175,19 @@ export interface FlowApi {
   listDictionary(): Promise<DictionaryEntry[]>
   addDictionary(write: string, heard: string | null): Promise<DictionaryEntry[]>
   removeDictionary(id: number): Promise<DictionaryEntry[]>
-  toggleRecording(): Promise<void>
   /** The next keys pressed become a hotkey; onHotkeyChoice tells how it goes. */
   chooseHotkey(use: HotkeyUse): Promise<void>
   stopChoosingHotkey(): Promise<void>
   onHotkeyChoice(listener: (choice: HotkeyChoice) => void): () => void
   startMeeting(): Promise<void>
   stopMeeting(): Promise<void>
-  listMeetings(query: string): Promise<Meeting[]>
+  /** The one being recorded is always in the list. */
+  listMeetings(query: string): Promise<FoundMeeting[]>
   getMeeting(id: string): Promise<MeetingDetail | null>
-  updateMeeting(id: string, change: Partial<Pick<Meeting, "title" | "myNotes" | "speakers">>): Promise<void>
+  updateMeeting(id: string, change: MeetingChange): Promise<void>
+  correctLine(id: string, line: number, text: string): Promise<void>
+  /** point: its place in notePoints, or null for the summary. */
+  correctNote(id: string, point: number | null, text: string): Promise<void>
   transcribeMeeting(id: string): Promise<void>
   writeNotes(id: string): Promise<void>
   copyNotes(id: string): Promise<void>
@@ -185,4 +201,9 @@ export interface FlowApi {
   onDictationsChanged(listener: () => void): () => void
   onPill(listener: (state: PillState) => void): () => void
   onLevel(listener: (level: number) => void): () => void
+  /** The menu asks for a page. */
+  onPage(listener: (page: "settings") => void): () => void
 }
+
+/** The part of the API that windows ask for, as opposed to what they are told. */
+export type Requests = Omit<FlowApi, `on${string}`>

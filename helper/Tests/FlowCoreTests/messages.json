@@ -1,0 +1,40 @@
+{
+  "commands": [
+    { "cmd": "configure", "recordingsDir": "/r", "hotkeys": [{ "modifiers": ["rightOption"], "key": null, "label": "Right Option ⌥" }], "pasteHotkey": { "modifiers": ["control", "option"], "key": 9, "label": "⌃⌥ V" }, "tapStarts": true, "microphone": null, "liveWords": true, "sounds": false, "vocabulary": ["Next.js"], "model": "/m" },
+    { "cmd": "insert", "id": "a", "text": "Hello. ", "pid": 7, "releasedAt": 1.5 },
+    { "cmd": "retry", "id": "a", "path": "/r/a.wav" },
+    { "cmd": "chooseHotkey", "use": "paste" },
+    { "cmd": "requestPermission", "name": "systemAudio" },
+    { "cmd": "meetingStart", "id": "m", "folder": "/f", "elapsed": 12.5 },
+    { "cmd": "meetingProcess", "id": "m", "folder": "/f", "speakerModel": "/s" },
+    { "cmd": "meetingStop" },
+    { "cmd": "stopChoosingHotkey" },
+    { "cmd": "status" }
+  ],
+  "events": [
+    { "event": "started" },
+    { "event": "pasteLast" },
+    { "event": "status", "microphone": "granted", "insertion": "denied", "systemAudio": "unknown", "devices": [{ "uid": "u", "name": "Mic" }], "activeDevice": "Mic", "globeKeyBusy": true },
+    { "event": "model", "state": "failed", "message": "why" },
+    { "event": "state", "state": "recording", "id": "a" },
+    { "event": "level", "value": 0.5 },
+    { "event": "live", "text": "one two", "tentative": 1 },
+    { "event": "notice", "message": "n" },
+    { "event": "error", "message": "e" },
+    { "event": "hotkey", "state": "progress", "text": "Fn" },
+    { "event": "hotkey", "state": "rejected", "text": "no" },
+    { "event": "hotkey", "state": "cancelled" },
+    { "event": "hotkey", "state": "done", "hotkey": { "modifiers": ["fn", "shift"], "key": null, "label": "Fn ⇧" } },
+    { "event": "transcript", "id": "a", "outcome": "ok", "text": "t", "message": "m", "retry": true, "app": "Notes", "pid": 7, "seconds": 2, "device": "Mic", "releasedAt": 1.5, "transcribeMs": 50 },
+    { "event": "transcript", "id": "b", "outcome": "cancelled", "seconds": 9 },
+    { "event": "inserted", "id": "a", "result": "pasted", "totalMs": 210 },
+    { "event": "meetingLevel", "mic": 0.5, "system": 0.25 },
+    { "event": "meeting", "id": "m", "state": "recording", "warning": "w" },
+    { "event": "meeting", "id": "m", "state": "startFailed", "message": "x" },
+    { "event": "meeting", "id": "m", "state": "problem", "message": "x" },
+    { "event": "meeting", "id": "m", "state": "stopped" },
+    { "event": "meeting", "id": "m", "state": "progress", "value": 0.5 },
+    { "event": "meeting", "id": "m", "state": "ready", "lines": 2, "seconds": 67, "warning": "w" },
+    { "event": "meeting", "id": "m", "state": "failed", "message": "x" }
+  ]
+}

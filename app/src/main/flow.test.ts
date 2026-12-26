@@ -5,7 +5,8 @@ import { join } from "node:path"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { PillState } from "@shared/types"
 import { Flow } from "./flow"
-import type { Helper, HelperEvent } from "./helper"
+import type { Helper } from "./helper"
+import type { HelperEvent } from "./protocol"
 import { Store } from "./store"
 
 let dir: string
@@ -65,7 +66,7 @@ it("recovers lost recordings, but not the one in progress, and never inserts the
   event({ event: "state", state: "recording", id: "now" })
   event({ event: "model", state: "ready" })
   expect(sent("retry").map((command) => command.id)).toEqual(["lost"])
-  event({ event: "transcript", id: "lost", outcome: "ok", text: "Found.", retry: true })
+  event({ event: "transcript", id: "lost", outcome: "ok", text: "Found.", retry: true, seconds: 2 })
   expect(sent("insert")).toEqual([])
   expect(store.list("", 5).map((d) => d.text)).toEqual(["Found."])
 })
@@ -148,4 +149,87 @@ it("pastes the last dictation with the chosen shortcut", () => {
   expect(pills.at(-1)).toMatchObject({ text: "You switched apps. Fn V pastes it here" })
   event({ event: "pasteLast" })
   expect(sent("insert").at(-1)).toEqual({ cmd: "insert", id: "", text: "Hello. " })
+})
+
+it("a retry that fails, or finds nothing, keeps the text there was", () => {
+  event({ event: "transcript", id: "a", outcome: "ok", text: "Hello.", seconds: 1 })
+  for (const outcome of ["failed", "noSpeech"] as const) event({ event: "transcript", id: "a", outcome, retry: true, seconds: 1 })
+  expect(store.list("", 5)).toMatchObject([{ outcome: "ok", text: "Hello." }])
+  expect(pills.at(-1)).toMatchObject({ kind: "message", tone: "error" })
+})
+
+it("a dictation deleted during a retry stays deleted", () => {
+  event({ event: "transcript", id: "a", outcome: "failed", seconds: 1 })
+  flow.retry("a")
+  store.remove("a")
+  event({ event: "transcript", id: "a", outcome: "ok", text: "Back again.", retry: true, seconds: 1 })
+  expect(store.list("", 5)).toEqual([])
+})
+
+it("still inserts the words when they cannot be saved, and says so", () => {
+  vi.spyOn(store, "saveTranscript").mockImplementation(() => { throw new Error("database or disk is full") })
+  event({ event: "transcript", id: "a", outcome: "ok", text: "Hello.", seconds: 1 })
+  expect(sent("insert")).toHaveLength(1)
+  event({ event: "inserted", id: "a", result: "typed" })
+  expect(pills.at(-1)).toMatchObject({ kind: "message", text: expect.stringContaining("Not saved") })
+})
+
+it("a message during a recording does not hide that it records", () => {
+  event({ event: "state", state: "recording", id: "a" })
+  event({ event: "notice", message: "The microphone changed" })
+  expect(pills.at(-1)).toEqual({ kind: "recording", handsFree: false, note: "The microphone changed" })
+})
+
+it("keeps what was cancelled, but does not insert it", () => {
+  event({ event: "transcript", id: "a", outcome: "cancelled", seconds: 9 })
+  expect(store.list("", 1)[0]).toMatchObject({ outcome: "cancelled" })
+  expect(sent("insert")).toEqual([])
+})
+
+it("pastes the newest words again even when they could not be saved", () => {
+  event({ event: "transcript", id: "a", outcome: "ok", text: "Old.", seconds: 1 })
+  const full = vi.spyOn(store, "saveTranscript").mockImplementation(() => { throw new Error("disk full") })
+  event({ event: "transcript", id: "b", outcome: "ok", text: "New.", seconds: 1 })
+  flow.pasteLast()
+  expect(sent("insert").at(-1).text).toBe("New. ")
+  full.mockRestore()
+  event({ event: "transcript", id: "c", outcome: "ok", text: "Newest.", seconds: 1 })
+  flow.pasteLast()
+  expect(sent("insert").at(-1).text).toBe("Newest. ")
+})
+
+it("gives up on a recording that stops the helper again and again", () => {
+  writeFileSync(store.audioPath("bad"), Buffer.alloc(64_000))
+  for (let attempt = 0; attempt < 5; attempt++) {
+    event({ event: "model", state: "ready" })
+    bus.emit("exit")
+    event({ event: "started" })
+  }
+  expect(sent("retry")).toHaveLength(3)
+  expect(store.list("", 1)[0]).toMatchObject({ id: "bad", outcome: "failed", seconds: 2, hasAudio: true })
+})
+
+it("says so when the recorder does not come back", () => {
+  vi.useFakeTimers()
+  bus.emit("exit")
+  event({ event: "started" })
+  vi.advanceTimersByTime(6000)
+  expect(pills.at(-1)).toEqual({ kind: "hidden" })
+  bus.emit("exit")
+  vi.advanceTimersByTime(6000)
+  expect(pills.at(-1)).toMatchObject({ tone: "error", text: expect.stringContaining("not running") })
+  vi.useRealTimers()
+})
+
+it("says that the words are back when the helper stopped before they were inserted", () => {
+  event({ event: "state", state: "recording", id: "a" })
+  event({ event: "state", state: "transcribing", id: "a" })
+  writeFileSync(store.audioPath("a"), "x")
+  bus.emit("exit")
+  event({ event: "started" })
+  event({ event: "model", state: "ready" })
+  event({ event: "transcript", id: "a", outcome: "ok", text: "Hello.", seconds: 1, retry: true })
+  expect(pills.at(-1)).toMatchObject({ text: expect.stringContaining("Your words are back") })
+  flow.pasteLast()
+  expect(sent("insert").at(-1).text).toBe("Hello. ")
 })

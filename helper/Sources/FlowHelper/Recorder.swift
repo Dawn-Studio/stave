@@ -4,18 +4,17 @@ import Foundation
 
 /// Microphone to 16 kHz mono. Every buffer is written to disk before it is used for anything else.
 final class Recorder {
-    struct Recording { let samples: [Float]; let startDelayMs: Double?; let device: String }
-    struct Failure: LocalizedError { let message: String; var errorDescription: String? { message } }
+    struct Recording {
+        let samples: [Float], startDelayMs: Double?, device: String
+        var seconds: Double { Double(samples.count) / Double(WavWriter.sampleRate) }
+    }
 
     /// Called on the recorder's queue, about 20 times a second.
     var onLevel: ((Float) -> Void)?
     /// The input device changed or stalled and recording continued on another one.
     var onDeviceChange: ((String) -> Void)?
-
-    /// A meeting is too long to keep in memory, and has to stay in step with the other track.
-    enum Purpose { case dictation, meeting }
-    private let purpose: Purpose
-    init(for purpose: Purpose = .dictation) { self.purpose = purpose }
+    /// Sound is being lost. Called once per recording for the disk and once for the microphone.
+    var onFailure: ((String) -> Void)?
 
     private let work = DispatchQueue(label: "own-flow.recorder", qos: .userInteractive)
     /// Must not be `work`: closing the microphone on `work` waits for the callbacks, so on one queue
@@ -25,9 +24,10 @@ final class Recorder {
     private var stops = 0
     private var queue: AudioQueueRef?
     private var generation = 0
-    private var writer: WavWriter?
-    private var samples: [Float] = []
-    private var written = 0
+    private var track: Track?
+    /// Only for a dictation: a meeting is too long to keep in memory.
+    private var samples: [Float]?
+    private var microphoneLost = false
     private var startedAt: TimeInterval = 0
     private var firstBufferAt: TimeInterval?
     private var lastBufferAt: TimeInterval = 0
@@ -36,22 +36,24 @@ final class Recorder {
     private var preferredUID: String?
     private var deviceName = ""
 
-    func start(url: URL, preferredUID: String?) throws {
+    /// For a meeting, `elapsed` is the time since it began: see `Track`.
+    func start(url: URL, preferredUID: String?, elapsed: TimeInterval? = nil) throws {
         try work.sync {
             // A quick second press must not be stopped by the tail of the recording before it.
             runPendingStop()
             teardownQueue()
-            samples.removeAll(keepingCapacity: true)
+            samples = elapsed == nil ? [] : nil
             startedAt = ProcessInfo.processInfo.systemUptime
-            written = 0
             firstBufferAt = nil
+            microphoneLost = false
             levelTick = 0
             self.preferredUID = preferredUID
-            writer = try WavWriter(url: url)
+            track = try Track(url: url, elapsed: elapsed, now: startedAt)
+            track?.onFailure = onFailure
             do { try openQueue(preferredUID: preferredUID) } catch {
-                try? writer?.close()
-                writer = nil
-                try? FileManager.default.removeItem(at: url)
+                try? track?.close()
+                track = nil
+                if (elapsed ?? 0) == 0 { try? FileManager.default.removeItem(at: url) }
                 throw error
             }
             startWatchdog()
@@ -67,10 +69,12 @@ final class Recorder {
                 watchdog?.cancel()
                 watchdog = nil
                 teardownQueue()
-                do { try writer?.close() } catch { IPC.log("closing the recording failed: \(error)") }
-                writer = nil
-                completion(Recording(
-                    samples: samples, startDelayMs: firstBufferAt.map { ($0 - startedAt) * 1000 }, device: deviceName))
+                do { try track?.close() } catch { IPC.log("closing the recording failed: \(error.localizedDescription)") }
+                track = nil
+                let recording = Recording(
+                    samples: samples ?? [], startDelayMs: firstBufferAt.map { ($0 - startedAt) * 1000 }, device: deviceName)
+                samples = nil
+                completion(recording)
             })
             work.asyncAfter(deadline: .now() + tail) { [self] in
                 if pendingStop?.id == id { runPendingStop() }
@@ -86,12 +90,12 @@ final class Recorder {
 
     /// A copy of the audio so far, from sample `start` on.
     func samples(from start: Int, completion: @escaping ([Float]) -> Void) {
-        work.async { [self] in completion(start < samples.count ? Array(samples[start...]) : []) }
+        work.async { [self] in completion(samples.map { Array($0.dropFirst(start)) } ?? []) }
     }
 
     private func openQueue(preferredUID: String?) throws {
         guard let device = AudioDevices.resolve(preferredUID: preferredUID) else {
-            throw Failure(message: "No microphone found")
+            throw Track.Failure("No microphone found")
         }
         var format = AudioStreamBasicDescription(
             mSampleRate: Double(WavWriter.sampleRate), mFormatID: kAudioFormatLinearPCM,
@@ -112,7 +116,7 @@ final class Recorder {
                 block.withUnsafeBufferPointer { self.consume($0, arrivedAt: arrivedAt) }
             }
         }, "open the microphone")
-        guard let newQueue else { throw Failure(message: "Could not open the microphone") }
+        guard let newQueue else { throw Track.Failure("Could not open the microphone") }
         do {
             var uid = device.uid as CFString
             try check(withUnsafePointer(to: &uid) {
@@ -143,19 +147,11 @@ final class Recorder {
     }
 
     private func consume(_ block: UnsafeBufferPointer<Int16>, arrivedAt: TimeInterval) {
-        let count = block.count
-        guard count > 0 else { return }
+        guard !block.isEmpty else { return }
         lastBufferAt = arrivedAt
         if firstBufferAt == nil { firstBufferAt = lastBufferAt }
-        do {
-            if purpose == .meeting {
-                let gap = TrackClock.missingSamples(elapsed: lastBufferAt - startedAt, written: written, incoming: count)
-                if gap > 0 { try writer?.appendSilence(gap); written += gap }
-            }
-            try writer?.append(block)
-            written += count
-        } catch { IPC.log("writing audio failed: \(error)") }
-        if purpose == .dictation { samples.append(contentsOf: block.lazy.map { Float($0) / 32768 }) }
+        track?.append(block, at: arrivedAt)
+        samples?.append(contentsOf: block.lazy.map { Float($0) / 32768 })
         levelTick += 1
         if levelTick % 2 == 0 { onLevel?(AudioLevel.rms(block)) }
     }
@@ -170,14 +166,14 @@ final class Recorder {
             do {
                 try self.openQueue(preferredUID: self.preferredUID)
                 self.onDeviceChange?(self.deviceName)
-            } catch { IPC.log("microphone restart failed: \(error.localizedDescription)") }
+            } catch {
+                IPC.log("microphone restart failed: \(error.localizedDescription)")
+                if !self.microphoneLost { self.onFailure?("The microphone stopped. \(error.localizedDescription)") }
+                self.microphoneLost = true
+            }
             self.lastBufferAt = ProcessInfo.processInfo.systemUptime
         }
         timer.resume()
         watchdog = timer
-    }
-
-    private func check(_ status: OSStatus, _ what: String) throws {
-        guard status == noErr else { throw Failure(message: "Could not \(what) (error \(status))") }
     }
 }

@@ -11,6 +11,8 @@ enum Inserter {
         case typed, pasted
         /// ⌘V was sent but the app never read the clipboard. The text is left there.
         case unread
+        /// Something else was copied before the app read the text. That copy stays.
+        case interrupted
         /// Not allowed to send keys. The text is left on the clipboard.
         case copied
         /// The user moved to another app while speaking. Nothing was inserted.
@@ -33,11 +35,12 @@ enum Inserter {
         }
         let saved = PasteboardSnapshot.take(.general, timeout: 0.4)
         let promise = TranscriptPromise(pasteboard: .general, transcript: text)
+        // The clipboard can take a moment. By now another app may be in front.
+        if let expectedPid, NSWorkspace.shared.frontmostApplication?.processIdentifier != expectedPid { return .targetChanged }
         guard promise.write() else { copy(text); return .copied }
         post(pasteKey, flags: .maskCommand)
         guard promise.waitForRead(timeout: 1.5) else {
-            promise.leaveText()
-            return .unread
+            return promise.leaveText() ? .unread : .interrupted
         }
         // Some apps read the clipboard more than once per paste.
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.12))
@@ -45,15 +48,21 @@ enum Inserter {
         return .pasted
     }
 
-    static func copy(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
+    /// Nobody asked for this copy, so it stays on this Mac and out of clipboard managers.
+    static func copy(_ text: String, to pasteboard: NSPasteboard = .general) {
+        pasteboard.prepareForNewContents(with: .currentHostOnly)
+        pasteboard.setString(text, forType: .string)
+        pasteboard.setData(Data(), forType: .transient)
     }
+
+    /// Marks the keys this app sends, so that its own hotkeys ignore them.
+    static let ownEvent: Int64 = 0x4F57_4E46
 
     private static func post(_ key: CGKeyCode, flags: CGEventFlags) {
         for down in [true, false] {
             guard let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down) else { return }
             event.flags = flags
+            event.setIntegerValueField(.eventSourceUserData, value: ownEvent)
             event.post(tap: .cgSessionEventTap)
             if down { usleep(8000) }
         }
@@ -64,6 +73,7 @@ enum Inserter {
             for down in [true, false] {
                 guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down) else { return }
                 event.flags = []
+                event.setIntegerValueField(.eventSourceUserData, value: ownEvent)
                 event.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: chunk)
                 event.postToPid(pid)
             }
@@ -133,7 +143,9 @@ struct PasteboardSnapshot {
     }
 
     func restore() {
-        pasteboard.clearContents()
+        // What a password manager marked as private must not go to other devices because of a dictation.
+        let isPrivate = items.joined().contains { $0.0 == .transient || $0.0 == .concealed }
+        pasteboard.prepareForNewContents(with: isPrivate ? .currentHostOnly : [])
         let copies = items.filter { !$0.isEmpty }.map { entries in
             let item = NSPasteboardItem()
             for (type, data) in entries { item.setData(data, forType: type) }
@@ -161,7 +173,7 @@ final class TranscriptPromise: NSObject, NSPasteboardItemDataProvider {
 
     func write() -> Bool {
         changeCount = pasteboard.prepareForNewContents(with: .currentHostOnly)
-        item.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.TransientType"))
+        item.setData(Data(), forType: .transient)
         item.setDataProvider(self, forTypes: [.string])
         return pasteboard.writeObjects([item])
     }
@@ -180,7 +192,16 @@ final class TranscriptPromise: NSObject, NSPasteboardItemDataProvider {
         return wasRead
     }
 
-    func leaveText() {
-        if stillOwnsPasteboard { item.setString(transcript, forType: .string) }
+    /// False when the clipboard already holds something else.
+    func leaveText() -> Bool {
+        guard stillOwnsPasteboard else { return false }
+        item.setString(transcript, forType: .string)
+        return true
     }
+}
+
+/// See nspasteboard.org.
+extension NSPasteboard.PasteboardType {
+    static let transient = Self("org.nspasteboard.TransientType")
+    static let concealed = Self("org.nspasteboard.ConcealedType")
 }

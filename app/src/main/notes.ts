@@ -2,21 +2,14 @@ import { spawn } from "node:child_process"
 import { existsSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
+import { z } from "zod"
+import { clock, speakerName } from "@shared/format"
 import type { Meeting, MeetingNotes, NotePoint, TranscriptLine } from "@shared/types"
+import { notesSchema } from "./schemas"
 
-const point = { type: "object", additionalProperties: false, required: ["text", "lines"], properties: { text: { type: "string" }, lines: { type: "array", items: { type: "integer" } } } }
-const points = { type: "array", items: point }
-const SCHEMA = {
-  type: "object", additionalProperties: false, required: ["title", "summary", "topics", "decisions", "nextSteps", "questions"],
-  properties: {
-    title: { type: "string" },
-    summary: { type: "string" },
-    topics: { type: "array", items: { type: "object", additionalProperties: false, required: ["heading", "points"], properties: { heading: { type: "string" }, points } } },
-    decisions: points,
-    nextSteps: { type: "array", items: { ...point, required: ["owner", "text", "due", "lines"], properties: { owner: { type: "string" }, text: { type: "string" }, due: { type: "string" }, lines: point.properties.lines } } },
-    questions: points,
-  },
-}
+/** Claude Code refuses a schema that names its version, and its answers know no limits for numbers. */
+export const ANSWER = z.toJSONSchema(notesSchema, { override: ({ jsonSchema }) => { delete jsonSchema.minimum; delete jsonSchema.maximum } })
+delete ANSWER.$schema
 
 const PROMPT = `You write the notes for a meeting from its transcript. The reader is the person marked "Me".
 
@@ -34,14 +27,6 @@ Rules:
 - lines: the transcript line numbers that support the point. Every point needs at least one.
 - Leave a list empty rather than filling it. No filler points.
 - "My notes" are what the reader typed during the call. Give those subjects priority and use their spelling of names, but do not add claims the transcript does not support.`
-
-export const speakerName = (meeting: Pick<Meeting, "speakers">, id: string) => meeting.speakers[id] || (id === "me" ? "Me" : `Speaker ${id}`)
-
-export function clock(seconds: number): string {
-  const total = Math.floor(seconds)
-  const minutes = `${String(Math.floor(total / 60) % 60).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`
-  return total >= 3600 ? `${Math.floor(total / 3600)}:${minutes}` : minutes
-}
 
 export function promptInput(meeting: Meeting, lines: TranscriptLine[]): string {
   const transcript = lines.map((line, index) => `[${index + 1}] ${clock(line.start)} ${line.speaker === "me" ? "Me" : speakerName(meeting, line.speaker)}: ${line.text}`).join("\n")
@@ -72,14 +57,17 @@ export function checkNotes(notes: MeetingNotes, lineCount: number): MeetingNotes
 
 const CLAUDE = [".local/bin/claude", ".claude/local/claude"].map((path) => join(homedir(), path)).concat("/opt/homebrew/bin/claude", "/usr/local/bin/claude")
 
-/** Runs the installed Claude Code with your own login. No tools, settings or project files: text in, notes out. */
+/** No tools, settings, other servers or project files: a meeting can hold words that try to steer Claude. */
+export const CLAUDE_ARGUMENTS = [
+  "-p", "--model", "opus", "--tools", "", "--strict-mcp-config", "--safe-mode", "--no-session-persistence",
+  "--output-format", "json", "--json-schema", JSON.stringify(ANSWER), "--system-prompt", PROMPT,
+]
+
+/** Runs the installed Claude Code with your own login: text in, notes out. */
 export async function writeNotes(meeting: Meeting, lines: TranscriptLine[], timeoutMs = 300_000): Promise<MeetingNotes> {
   const claude = CLAUDE.find(existsSync)
   if (!claude) throw new Error("Claude Code was not found on this Mac")
-  const child = spawn(claude, [
-    "-p", "--model", "opus", "--tools", "", "--strict-mcp-config", "--safe-mode", "--no-session-persistence",
-    "--output-format", "json", "--json-schema", JSON.stringify(SCHEMA), "--system-prompt", PROMPT,
-  ], { cwd: homedir(), stdio: "pipe", timeout: timeoutMs })
+  const child = spawn(claude, CLAUDE_ARGUMENTS, { cwd: homedir(), stdio: "pipe", timeout: timeoutMs })
   child.stdin.on("error", () => {})
   child.stdin.end(promptInput(meeting, lines))
   let output = ""
@@ -87,16 +75,18 @@ export async function writeNotes(meeting: Meeting, lines: TranscriptLine[], time
   child.stdout.on("data", (data) => { output += data })
   child.stderr.on("data", (data) => { errors += data })
   const code = await new Promise<number | null>((resolve, reject) => { child.on("error", reject); child.on("close", resolve) })
-  let result: { is_error?: boolean; result?: string; structured_output?: MeetingNotes }
+  let result: { is_error?: boolean; result?: string; structured_output?: unknown }
   try { result = JSON.parse(output) } catch { throw new Error(errors.trim().slice(0, 300) || `Claude stopped without an answer (${code ?? "timeout"})`) }
   if (result.is_error || !result.structured_output) throw new Error(result.result?.slice(0, 300) || "Claude returned no notes")
-  return checkNotes(result.structured_output, lines.length)
+  const notes = notesSchema.safeParse(result.structured_output)
+  if (!notes.success) throw new Error("Claude's notes had the wrong form. Try again")
+  return checkNotes(notes.data, lines.length)
 }
 
 export function notesMarkdown(meeting: Meeting, notes: MeetingNotes | null, lines: TranscriptLine[]): string {
   const source = (item: NotePoint) => {
-    const first = item.lines[0]
-    return first === undefined ? " (no source found)" : ` (${clock(lines[first - 1]!.start)})`
+    const line = lines[(item.lines[0] ?? 0) - 1]
+    return line ? ` (${clock(line.start)})` : " (no source found)"
   }
   const list = (title: string, items: NotePoint[], text = (item: NotePoint) => item.text) => items.length ? [`## ${title}`, "", ...items.map((item) => `- ${text(item)}${source(item)}`), ""] : []
   return [

@@ -14,7 +14,10 @@ const PROBLEMS: Record<Exclude<Dictation["outcome"], "ok">, string> = {
   noSpeech: "No speech heard",
   microphoneSilent: "The microphone was silent",
   failed: "Not transcribed yet",
+  cancelled: "Cancelled. Kept for a day",
 }
+
+const NOT_INSERTED = new Set<Dictation["result"]>(["unread", "interrupted", "copied", "targetChanged"])
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" })
 const day = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long" })
@@ -63,7 +66,7 @@ export function HistoryPage({ settings }: { settings: Settings }) {
       <PageHeader title="History">
         {stats && stats.count > 0 && (
           <p className="mr-2 text-xs whitespace-nowrap text-muted-foreground tabular-nums max-[860px]:hidden">
-            {stats.words.toLocaleString()} words this week{stats.medianMs !== null && `, ${Math.round(stats.medianMs)} ms typical wait`}
+            {stats.words.toLocaleString()} words in 7 days{stats.medianMs !== null && `, ${Math.round(stats.medianMs)} ms typical wait`}
           </p>
         )}
         <Input type="search" aria-label="Search history" placeholder="Search" value={query} onChange={(event) => setQuery(event.target.value)} className="w-48" />
@@ -79,7 +82,7 @@ export function HistoryPage({ settings }: { settings: Settings }) {
           const label = dayLabel(item.createdAt)
           const previous = items[index - 1]
           return (
-            <div key={item.id}>
+            <div key={item.id} className="[contain-intrinsic-size:auto_76px] [content-visibility:auto]">
               {(!previous || dayLabel(previous.createdAt) !== label) && <h2 className="px-6 pt-6 pb-2 font-heading text-base leading-6 font-bold">{label}</h2>}
               <Row item={item} playing={playing === item.id} onPlay={togglePlay} />
             </div>
@@ -97,29 +100,31 @@ function Row({ item, playing, onPlay }: { item: Dictation; playing: boolean; onP
   const [showRaw, setShowRaw] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const changed = item.raw !== item.text
+  const unfinished = item.outcome === "failed" || item.outcome === "cancelled"
   return (
     <article className="group flex gap-4 border-b px-6 py-3.5 hover:bg-secondary/50" onMouseLeave={() => setConfirming(false)}>
       <time className="w-16 shrink-0 pt-px whitespace-nowrap text-xs leading-5 text-muted-foreground tabular-nums">{time.format(item.createdAt)}</time>
       <div className="min-w-0 flex-1">
         {item.outcome === "ok"
-          ? <p className="selectable leading-5 whitespace-pre-wrap">{showRaw ? item.raw : item.text}</p>
-          : <p className="leading-5 text-muted-foreground">{PROBLEMS[item.outcome]}{item.message && `: ${item.message}`}</p>}
+          ? <p className="selectable leading-5 break-words whitespace-pre-wrap">{showRaw ? item.raw : item.text}</p>
+          : <p className="leading-5 break-words text-muted-foreground">{PROBLEMS[item.outcome]}{item.message && `: ${item.message}`}</p>}
         <div className="mt-2 flex items-center gap-3 text-xs text-muted-foreground tabular-nums">
           <Chip label={item.app ?? "Recording"}>{duration(item.seconds)}</Chip>
           {item.totalMs !== null && <span>{Math.round(item.totalMs)} ms</span>}
+          {item.result && NOT_INSERTED.has(item.result) && <span>Not inserted</span>}
           {changed && <button className="underline-offset-2 hover:underline focus-visible:underline" onClick={() => setShowRaw(!showRaw)}>{showRaw ? "Show final" : "Show exact words"}</button>}
         </div>
-        {item.outcome === "failed" && item.hasAudio && (
-          <Button size="sm" variant="outline" className="mt-2" onClick={() => void flow.retry(item.id)}><RotateCcw />Transcribe again</Button>
+        {unfinished && item.hasAudio && (
+          <Button size="sm" variant="outline" className="mt-2" onClick={() => void flow.retry(item.id)}><RotateCcw />{item.outcome === "cancelled" ? "Transcribe" : "Transcribe again"}</Button>
         )}
       </div>
       <div className={`flex shrink-0 items-start gap-0.5 ${playing ? "" : "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"}`}>
         {confirming ? (
-          <Button size="xs" variant="destructive" onClick={() => void flow.removeDictation(item.id)}>Delete</Button>
+          <Button size="xs" variant="destructive" autoFocus onBlur={() => setConfirming(false)} onClick={() => void flow.removeDictation(item.id)}>Delete</Button>
         ) : (
           <>
             {item.hasAudio && <Action label={playing ? "Stop" : "Play"} icon={playing ? Square : Play} onClick={() => onPlay(item.id)} />}
-            {item.hasAudio && item.outcome !== "failed" && <Action label="Transcribe again" icon={RotateCcw} onClick={() => { void flow.retry(item.id); toast("Transcribing again") }} />}
+            {item.hasAudio && !unfinished && <Action label="Transcribe again" icon={RotateCcw} onClick={() => { void flow.retry(item.id); toast("Transcribing again") }} />}
             {item.text && <Action label="Copy" icon={Copy} onClick={() => { void flow.copy(showRaw ? item.raw : item.text); toast("Copied") }} />}
             <Action label="Delete" icon={Trash2} onClick={() => setConfirming(true)} />
           </>

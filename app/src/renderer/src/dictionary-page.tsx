@@ -34,12 +34,13 @@ export function DictionaryPage() {
             <Input value={heard} onChange={(event) => setHeard(event.target.value)} placeholder="use auth" spellCheck={false} /></label>
           <Button type="submit" disabled={!write.trim()}>Add</Button>
         </form>
-        <ul className="mt-6 border-t">
+        {entries?.length === 0 && <p className="mt-8 text-muted-foreground">Nothing here yet. Names of people and products are a good start.</p>}
+        <ul className="mt-6 border-t empty:hidden">
           {entries?.map((entry) => (
-            <li key={entry.id} className="group flex h-10 items-center gap-3 border-b">
-              <span className="font-medium">{entry.write}</span>
-              {entry.heard && <span className="text-muted-foreground">instead of “{entry.heard}”</span>}
-              <Button size="icon-xs" variant="ghost" aria-label={`Remove ${entry.write}`} className="ml-auto opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+            <li key={entry.id} className="group flex min-h-10 items-center gap-3 border-b py-2">
+              <span className="min-w-0 font-medium break-words">{entry.write}</span>
+              {entry.heard && <span className="min-w-0 break-words text-muted-foreground">instead of “{entry.heard}”</span>}
+              <Button size="icon-xs" variant="ghost" aria-label={`Remove ${entry.write}`} className="ml-auto shrink-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                 onClick={async () => setEntries(await flow.removeDictionary(entry.id))}><X /></Button>
             </li>
           ))}
