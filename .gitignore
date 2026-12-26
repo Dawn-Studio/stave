@@ -1,0 +1,12 @@
+node_modules
+out
+dist
+.build
+.DS_Store
+
+# Notes that stay on this Mac
+research/research.md
+research/x-*.md
+research/screenshots
+# Audit results are published after their findings are fixed
+research/audit/20*/

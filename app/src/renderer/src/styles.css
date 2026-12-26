@@ -1,0 +1,75 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/manrope";
+@import "./themes.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: "Inter Variable", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --font-heading: "Manrope Variable", "Inter Variable", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-hover: var(--primary-hover, color-mix(in oklab, var(--primary) 88%, black));
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --radius-xs: calc(var(--radius) - 5px);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --shadow-2xs: var(--shadow-2xs);
+  --shadow-xs: var(--shadow-xs);
+  --shadow-sm: var(--shadow-sm);
+  --shadow-md: var(--shadow-md);
+  /* Two hairlines around panels, from the Dawn Studio site. */
+  --shadow-frame: var(--frame, 0 0 0 1px var(--border));
+}
+
+@layer base {
+  * { @apply border-border outline-ring/50; }
+  html, body, #root { height: 100%; }
+  body { @apply bg-background font-sans text-sm text-foreground antialiased; user-select: none; cursor: default; overflow: hidden; }
+  body[data-window="pill"] { background: transparent; }
+  button { cursor: default; }
+  ::selection { background-color: #4b56eb; color: #fff; }
+}
+
+/* Page titles: Manrope with a soft shade falling into the letters from the top. */
+.title { @apply font-heading font-bold tracking-[-0.02em]; background: var(--title, var(--foreground)) text; color: transparent; }
+
+/* The faint square grid from the site, for empty pages. */
+.grid-lines { background: linear-gradient(var(--grid, transparent) 1px, transparent 1px) center / 64px 64px, linear-gradient(90deg, var(--grid, transparent) 1px, transparent 1px) center / 64px 64px; }
+
+.slider { appearance: none; height: 16px; background: linear-gradient(to right, var(--primary) var(--done), var(--accent) var(--done)) center / 100% 4px no-repeat; }
+.slider::-webkit-slider-thumb { appearance: none; width: 8px; height: 16px; border-radius: calc(var(--radius) / 3); background: var(--primary); }
+.slider:focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; }
+
+.drag { -webkit-app-region: drag; }
+.no-drag { -webkit-app-region: no-drag; }
+.selectable { user-select: text; cursor: text; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0s !important; transition-duration: 0s !important; }
+}

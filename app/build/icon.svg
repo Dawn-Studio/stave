@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="chrome" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="#d5d9eb"/><stop offset=".62" stop-color="#8f95b3"/><stop offset=".8" stop-color="#eaecf5"/><stop offset="1" stop-color="#fff"/></linearGradient>
+    <radialGradient id="glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#b3b8db" stop-opacity=".38"/><stop offset="1" stop-color="#b3b8db" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#0f0f0f"/>
+  <circle cx="512" cy="512" r="400" fill="url(#glow)"/>
+  <rect x="103" y="103" width="818" height="818" rx="182" fill="none" stroke="#fff" stroke-opacity=".12" stroke-width="6"/>
+  <g fill="url(#chrome)"><rect x="262" y="437" width="64" height="150"/><rect x="371" y="347" width="64" height="330"/><rect x="480" y="262" width="64" height="500"/><rect x="589" y="377" width="64" height="270"/><rect x="698" y="447" width="64" height="130"/></g>
+</svg>

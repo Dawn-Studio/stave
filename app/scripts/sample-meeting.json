@@ -1,0 +1,201 @@
+{
+ "lines": [
+  {
+   "end": 6.34,
+   "speaker": "1",
+   "start": 0.26,
+   "text": "Hi, thanks for joining. I wanted to go over the onboarding redesign and the launch date."
+  },
+  {
+   "end": 10.58,
+   "speaker": "2",
+   "start": 6.34,
+   "text": "Hello both, I looked at the new screens yesterday and they are much better."
+  },
+  {
+   "end": 15.82,
+   "speaker": "me",
+   "start": 10.860000000000001,
+   "text": "Great to hear, the email step is done and the progress bar is finished as well."
+  },
+  {
+   "end": 23.87,
+   "speaker": "1",
+   "start": 16.43,
+   "text": "Good, we should move the launch from Tuesday to Thursday the 14th, because Legal still needs to approve the terms."
+  },
+  {
+   "end": 28.884999999999998,
+   "speaker": "me",
+   "start": 24.005,
+   "text": "Thursday works for me, I will send you the final designs by Monday evening."
+  },
+  {
+   "end": 34.43,
+   "speaker": "2",
+   "start": 29.15,
+   "text": "Can you also add a dark mode? Maybe later, I am not sure we need it for the launch."
+  },
+  {
+   "end": 39.9,
+   "speaker": "me",
+   "start": 34.62,
+   "text": "I would leave it out of this version, I can write an estimate for it next week."
+  },
+  {
+   "end": 46.76,
+   "speaker": "1",
+   "start": 39.879999999999995,
+   "text": "Agreed, no dark mode at launch. Priya, please ask Legal to finish the review before Wednesday."
+  },
+  {
+   "end": 49.959999999999994,
+   "speaker": "2",
+   "start": 46.76,
+   "text": "Yes, I will talk to them tomorrow morning."
+  },
+  {
+   "end": 55.879999999999995,
+   "speaker": "1",
+   "start": 49.959999999999994,
+   "text": "One open question: Who pays for the extra translation work? We have not decided that yet."
+  },
+  {
+   "end": 59.545,
+   "speaker": "me",
+   "start": 56.425,
+   "text": "Let me check the contract and get back to you."
+  },
+  {
+   "end": 63.37,
+   "speaker": "1",
+   "start": 59.69,
+   "text": "Perfect, thanks everyone, talk soon."
+  }
+ ],
+ "notes": {
+  "title": "Onboarding redesign and launch date",
+  "summary": "The launch moves from Tuesday to Thursday the 14th because Legal still needs to approve the terms. Dark mode is left out of the launch version, and who pays for the extra translation work is still open.",
+  "topics": [
+   {
+    "heading": "Dark mode",
+    "points": [
+     {
+      "text": "Priya raised adding a dark mode, but was not sure it is needed for the launch.",
+      "lines": [
+       6
+      ]
+     },
+     {
+      "text": "It stays out of this version; no price was discussed, but Me offered to write an estimate next week.",
+      "lines": [
+       7,
+       8
+      ]
+     }
+    ]
+   },
+   {
+    "heading": "Onboarding redesign",
+    "points": [
+     {
+      "text": "The email step and the progress bar are done.",
+      "lines": [
+       3
+      ]
+     },
+     {
+      "text": "Priya looked at the new screens and finds them much better.",
+      "lines": [
+       2
+      ]
+     }
+    ]
+   },
+   {
+    "heading": "Launch date",
+    "points": [
+     {
+      "text": "Legal still needs to approve the terms, which is why the launch moves; their review should be finished before Wednesday.",
+      "lines": [
+       4,
+       8
+      ]
+     }
+    ]
+   },
+   {
+    "heading": "Translation costs",
+    "points": [
+     {
+      "text": "There is extra translation work, and who pays for it has not been decided.",
+      "lines": [
+       10
+      ]
+     }
+    ]
+   }
+  ],
+  "decisions": [
+   {
+    "text": "Move the launch from Tuesday to Thursday the 14th.",
+    "lines": [
+     4,
+     5
+    ]
+   },
+   {
+    "text": "No dark mode at launch.",
+    "lines": [
+     7,
+     8
+    ]
+   }
+  ],
+  "nextSteps": [
+   {
+    "owner": "Me",
+    "text": "Send the final designs to Daniel",
+    "due": "Monday evening",
+    "lines": [
+     5
+    ]
+   },
+   {
+    "owner": "Me",
+    "text": "Write an estimate for dark mode",
+    "due": "next week",
+    "lines": [
+     7
+    ]
+   },
+   {
+    "owner": "Priya",
+    "text": "Ask Legal to finish the review of the terms before Wednesday",
+    "due": "tomorrow morning",
+    "lines": [
+     8,
+     9
+    ]
+   },
+   {
+    "owner": "Me",
+    "text": "Check the contract on who pays for the extra translation work and get back to Daniel",
+    "due": "",
+    "lines": [
+     10,
+     11
+    ]
+   }
+  ],
+  "questions": [
+   {
+    "text": "Who pays for the extra translation work?",
+    "lines": [
+     10,
+     11
+    ]
+   }
+  ]
+ }
+}
