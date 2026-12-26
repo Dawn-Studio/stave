@@ -76,3 +76,7 @@ claude mcp add --scope user own-flow -e ELECTRON_RUN_AS_NODE=1 -- "$A/MacOS/Own 
 
 - Presses with nothing in them (under 0.4 s, or under 2 s without words) are dropped without a trace.
 - The speech model needs about 1 GB of free disk space while macOS prepares it. When the disk is nearly full, macOS deletes the prepared copy: loading then takes 15 seconds or more, or fails.
+
+## License
+
+[MIT](LICENSE). Code from others keeps its own license, see [THIRD_PARTY.md](THIRD_PARTY.md). The speech models are separate downloads with their own terms.
