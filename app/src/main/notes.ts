@@ -64,8 +64,7 @@ export const CLAUDE_ARGUMENTS = [
 ]
 
 /** Runs the installed Claude Code with your own login: text in, notes out. */
-export async function writeNotes(meeting: Meeting, lines: TranscriptLine[], timeoutMs = 300_000): Promise<MeetingNotes> {
-  const claude = CLAUDE.find(existsSync)
+export async function writeNotes(meeting: Meeting, lines: TranscriptLine[], timeoutMs = 300_000, claude = CLAUDE.find(existsSync)): Promise<MeetingNotes> {
   if (!claude) throw new Error("Claude Code was not found on this Mac")
   const child = spawn(claude, CLAUDE_ARGUMENTS, { cwd: homedir(), stdio: "pipe", timeout: timeoutMs })
   child.stdin.on("error", () => {})

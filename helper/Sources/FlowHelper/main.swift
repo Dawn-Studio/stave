@@ -6,8 +6,6 @@ if arguments.first == "bench" {
     dispatchMain()
 }
 if arguments.first == "microphone-test" { Bench.microphone() }
-if arguments.first == "pasteboard-test" { PasteboardTest.run() }
-if arguments.count == 2, arguments[0] == "stuck-pasteboard-owner" { PasteboardTest.runStuckOwner(arguments[1]) }
 
 if arguments.first == "meeting", arguments.count >= 3 {
     // FlowHelper meeting <folder with mic.wav and system.wav> <speech model> [speaker model]

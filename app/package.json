@@ -14,6 +14,7 @@
     "build": "electron-vite build && vite build --config mcp.vite.config.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:ui": "electron-vite build && electron scripts/interface.cjs",
     "eval": "vite build --config mcp.vite.config.ts && node evals/run.mjs",
     "dist": "swift build -c release --package-path ../helper && pnpm build && node scripts/package.mjs",
     "screenshots": "electron-vite build && electron scripts/screenshots.cjs",

@@ -49,9 +49,9 @@ The first build signed this way is a new app to macOS: remove Stave from Microph
 ## Test
 
 ```sh
-cd app && pnpm test && pnpm typecheck
-cd helper && swift test
-helper/.build/release/FlowHelper pasteboard-test       # uses a private clipboard, never yours
+cd app && pnpm test && pnpm typecheck                  # database, search, notes, MCP server, messages
+cd app && pnpm test:ui                                 # real clicks and keys in a hidden window, with sample data
+cd helper && swift test                                # text rules, audio, a private clipboard, the helper as a program
 helper/.build/release/FlowHelper microphone-test       # opens and closes the real microphone, keeps nothing
 helper/.build/release/FlowHelper bench <model folder> clip.wav
 helper/.build/release/FlowHelper live <model folder> clip.wav          # what the live words would show

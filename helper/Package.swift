@@ -14,5 +14,7 @@ let package = Package(
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .testTarget(name: "FlowCoreTests", dependencies: ["FlowCore"], exclude: ["messages.json"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        // Files, the clipboard and the program itself. No microphone, no speech model, no key presses.
+        .testTarget(name: "FlowHelperTests", dependencies: ["FlowHelper"], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )
