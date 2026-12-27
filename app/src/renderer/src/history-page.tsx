@@ -1,5 +1,6 @@
 import { Copy, Mic, Play, RotateCcw, Square, Trash2 } from "lucide-react"
 import { useCallback, useDeferredValue, useEffect, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { toast } from "sonner"
 import type { Dictation, Settings, Stats } from "@shared/types"
 import { Button } from "@/components/ui/button"
@@ -96,13 +97,16 @@ export function HistoryPage({ settings }: { settings: Settings }) {
   )
 }
 
+const focusDelete = (within: Element | null | undefined) => within?.querySelector<HTMLElement>('[aria-label="Delete"]')?.focus()
+
 function Row({ item, playing, onPlay }: { item: Dictation; playing: boolean; onPlay: (id: string) => void }) {
   const [showRaw, setShowRaw] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  const row = useRef<HTMLElement>(null)
   const changed = item.raw !== item.text
   const unfinished = item.outcome === "failed" || item.outcome === "cancelled"
   return (
-    <article className="group flex gap-4 border-b px-6 py-3.5 hover:bg-secondary/50" onMouseLeave={() => setConfirming(false)}>
+    <article ref={row} className="group flex gap-4 border-b px-6 py-3.5 hover:bg-secondary/50" onMouseLeave={() => setConfirming(false)}>
       <time className="w-16 shrink-0 pt-px whitespace-nowrap text-xs leading-5 text-muted-foreground tabular-nums">{time.format(item.createdAt)}</time>
       <div className="min-w-0 flex-1">
         {item.outcome === "ok"
@@ -120,7 +124,11 @@ function Row({ item, playing, onPlay }: { item: Dictation; playing: boolean; onP
       </div>
       <div className={`flex shrink-0 items-start gap-0.5 ${playing ? "" : "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"}`}>
         {confirming ? (
-          <Button size="xs" variant="destructive" autoFocus onBlur={() => setConfirming(false)} onClick={() => void flow.removeDictation(item.id)}>Delete</Button>
+          <Button size="xs" variant="destructive" autoFocus onBlur={() => setConfirming(false)} onKeyDown={(event) => { if (event.key === "Escape") { flushSync(() => setConfirming(false)); focusDelete(row.current) } }} onClick={(event) => {
+            // Clicked with the keyboard: go on from the next row, not from the top of the window.
+            if (event.detail === 0) focusDelete(row.current?.parentElement?.nextElementSibling ?? row.current?.parentElement?.previousElementSibling)
+            void flow.removeDictation(item.id)
+          }}>Delete</Button>
         ) : (
           <>
             {item.hasAudio && <Action label={playing ? "Stop" : "Play"} icon={playing ? Square : Play} onClick={() => onPlay(item.id)} />}

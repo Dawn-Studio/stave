@@ -6,6 +6,8 @@ it("measures contrast as WCAG does", () => {
   expect(contrast(parse("#ffffff"), parse("#000000"))).toBeCloseTo(21, 1)
   expect(contrast(parse("#777777"), parse("#ffffff"))).toBeCloseTo(4.48, 2)
   expect(contrast(parse("oklch(0.627955 0.257683 29.2339)"), parse("#ff0000"))).toBeCloseTo(1, 2)
+  expect(parse("oklch(0.624 0.0054 -73.71)")[2]).toBeCloseTo((-73.71 * Math.PI) / 180)
+  for (const unknown of ["red", "#fff", "oklch(0.5 0.1 20 / 50%)", undefined]) expect(() => parse(unknown)).toThrow("cannot be measured")
 })
 
 it("every theme can be read, in light and dark", () => {

@@ -1,12 +1,15 @@
 import { z } from "zod"
-import { MODELS, THEMES, type Hotkey, type MeetingNotes, type Requests, type Settings, type TranscriptLine } from "@shared/types"
+import { MAX_HOTKEYS, MODELS, THEMES, type Hotkey, type MeetingNotes, type Requests, type Settings, type TranscriptLine } from "@shared/types"
 
 // What comes from outside this process is checked here: files on disk, saved settings and requests from the windows.
 
-export const hotkeySchema = z.object({ modifiers: z.array(z.string()), key: z.number().int().nullable(), label: z.string() }) satisfies z.ZodType<Hotkey>
+/** The names in helper/Sources/FlowCore/Hotkey.swift. With any other name the helper refuses all settings. */
+const modifier = z.enum(["leftControl", "rightControl", "leftOption", "rightOption", "leftShift", "rightShift", "leftCommand", "rightCommand", "fn", "control", "option", "shift", "command"])
+export const hotkeySchema = z.object({ modifiers: z.array(modifier), key: z.number().int().min(0).max(65_535).nullable(), label: z.string() })
+  .refine(({ modifiers, key }) => modifiers.length > 0 || key !== null) satisfies z.ZodType<Hotkey>
 
 export const settingsSchema = z.object({
-  hotkeys: z.array(hotkeySchema).min(1).max(20),
+  hotkeys: z.array(hotkeySchema).min(1).max(MAX_HOTKEYS),
   pasteHotkey: hotkeySchema,
   activation: z.enum(["press", "hold"]),
   microphone: z.string().nullable(),

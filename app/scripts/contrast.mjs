@@ -4,8 +4,9 @@ const linear = (value) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 
 
 /** #rrggbb or oklch(...) as [lightness, chroma, hue in radians]. */
 export function parse(color) {
-  const parts = /^oklch\(([\d.]+)(%?) ([\d.]+) ([\d.]+)/.exec(color)
+  const parts = /^oklch\(([\d.]+)(%?) ([\d.]+) (-?[\d.]+)\)$/.exec(color)
   if (parts) return [Number(parts[1]) / (parts[2] ? 100 : 1), Number(parts[3]), (Number(parts[4]) * Math.PI) / 180]
+  if (!/^#[\da-f]{6}$/i.test(color)) throw new Error(`This colour cannot be measured: ${color}`)
   const [r, g, b] = [1, 3, 5].map((at) => linear(parseInt(color.slice(at, at + 2), 16) / 255))
   const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
   const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)

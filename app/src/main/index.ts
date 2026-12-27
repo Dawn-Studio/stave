@@ -123,7 +123,7 @@ function main() {
   let backupTimer: NodeJS.Timeout | undefined
   const backUpSoon = () => {
     clearTimeout(backupTimer)
-    backupTimer = setTimeout(() => { backupTimer = undefined; store.backup() }, 5000)
+    backupTimer = setTimeout(() => { backupTimer = undefined; if (!store.backup()) backUpSoon() }, 5000)
   }
   const dictionaryChanged = (entry: Pick<DictionaryEntry, "write" | "heard">) => {
     flow.configure()

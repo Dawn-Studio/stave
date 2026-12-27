@@ -42,9 +42,10 @@ export function App() {
           </button>
         ))}
         <div className="mt-auto space-y-2 px-2.5 leading-[18px] text-xs text-muted-foreground slim:hidden">
-          {settings.hotkeys.map((hotkey, index) => (
+          {settings.hotkeys.slice(0, 3).map((hotkey, index) => (
             <Chip key={hotkey.label} label={index > 0 ? "or" : settings.activation === "press" ? "Press" : "Hold"}>{hotkey.label}</Chip>
           ))}
+          {settings.hotkeys.length > 3 && <p>and {settings.hotkeys.length - 3} more in Settings</p>}
           <p>{settings.activation === "press" ? "Press again to finish." : "Double-tap for hands-free."} Esc cancels.</p>
         </div>
       </nav>

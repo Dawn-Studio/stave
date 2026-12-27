@@ -5,14 +5,14 @@ import type { FoundMeeting, HelperStatus, Meeting, MeetingLevel } from "@shared/
 import { Button, ButtonCell } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
-import { MeetingPage, MyNotes, when } from "./meeting-page"
+import { MeetingPage, MyNotes, when, type Found } from "./meeting-page"
 import { Chip, PageHeader } from "./page"
 import { flow } from "./use-flow"
 
 export function MeetingsPage({ status }: { status: HelperStatus }) {
   const [query, setQuery] = useState("")
   const [meetings, setMeetings] = useState<FoundMeeting[] | null>(null)
-  const [open, setOpen] = useState<string | null>(null)
+  const [open, setOpen] = useState<{ id: string; found?: Found } | null>(null)
   useEffect(() => {
     let current = true
     const load = () => void flow.listMeetings(query).then((list) => { if (current) setMeetings(list) })
@@ -21,7 +21,7 @@ export function MeetingsPage({ status }: { status: HelperStatus }) {
     return () => { current = false; stop() }
   }, [query])
 
-  if (open) return <MeetingPage key={open} id={open} onBack={() => setOpen(null)} />
+  if (open) return <MeetingPage key={open.id} id={open.id} found={open.found} onBack={() => setOpen(null)} />
   const recording = meetings?.find((meeting) => meeting.state === "recording")
   const others = meetings?.filter((meeting) => meeting !== recording)
   return (
@@ -44,7 +44,7 @@ export function MeetingsPage({ status }: { status: HelperStatus }) {
           </div>
         )}
         {others?.map((meeting) => (
-          <button key={meeting.id} onClick={() => setOpen(meeting.id)} className="flex w-full items-center gap-4 border-b px-6 py-4 text-left -outline-offset-2 outline-ring hover:bg-secondary/50 focus-visible:outline-2">
+          <button key={meeting.id} onClick={() => setOpen({ id: meeting.id, found: meeting.line === null ? undefined : { line: meeting.line, text: query } })} className="flex w-full items-center gap-4 border-b px-6 py-4 text-left -outline-offset-2 outline-ring hover:bg-secondary/50 focus-visible:outline-2">
             <span className="min-w-0 flex-1">
               <span className="block truncate font-semibold">{meeting.title}</span>
               {meeting.match && <span className="mt-1 line-clamp-2 text-xs leading-5 text-muted-foreground">{meeting.match}</span>}

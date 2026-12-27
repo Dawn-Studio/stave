@@ -68,7 +68,7 @@ it("brings a database from the first version up to date and keeps what is in it"
   store.rebuildIndex(() => [{ title: "Old call", label: "", text: "budget", kind: "transcript", lines: "1" }] as never)
   expect(store.list("", 5)).toMatchObject([{ id: "a", text: "text a" }])
   expect(store.meetings()).toMatchObject([{ id: "M", autoNotes: true }])
-  expect(store.meetings("budget")).toMatchObject([{ id: "M", match: "budget" }])
+  expect(store.meetings("budget")).toMatchObject([{ id: "M", match: "budget", line: 1 }])
   expect(store.search({ query: "text", sources: ["dictation"], limit: 5, offset: 0, perMeeting: 3 }).total).toBe(1)
 })
 
@@ -105,6 +105,31 @@ it("a value that makes no sense becomes the default", () => {
   store.updateSettings({ audioDays: 7 })
   reopen(() => sql(`INSERT OR REPLACE INTO settings VALUES ('hotkeys', '[]'), ('theme', '"gone"'), ('liveWords', 'not json')`))
   expect(store.getSettings()).toEqual({ ...DEFAULT_SETTINGS, audioDays: 7 })
+})
+
+it("keeps from Claude what it may not see when the choice cannot be read", () => {
+  reopen(() => sql(`INSERT OR REPLACE INTO settings VALUES ('claudeMeetings', 'x'), ('claudeDictations', '1'), ('autoNotes', '')`))
+  expect(store.getSettings()).toMatchObject({ claudeMeetings: false, claudeDictations: false, autoNotes: false })
+})
+
+it("resets hotkeys that the helper would refuse", () => {
+  for (const hotkey of [{ modifiers: ["hyper"], key: null, label: "?" }, { modifiers: [], key: null, label: "?" }, { modifiers: ["fn"], key: 70_000, label: "?" }]) {
+    reopen(() => sql(`INSERT OR REPLACE INTO settings VALUES ('hotkeys', '${JSON.stringify([hotkey])}')`))
+    expect(store.getSettings().hotkeys).toEqual(DEFAULT_SETTINGS.hotkeys)
+  }
+})
+
+it("says so when a search by Claude keeps deleted words in the log, and removes them afterwards", () => {
+  save("a", { text: "zebracrossing", raw: "zebracrossing" })
+  const reader = new DatabaseSync(join(dir, "flow.db"), { readOnly: true })
+  reader.exec("BEGIN")
+  reader.prepare("SELECT count(*) FROM dictations").get()
+  store.remove("a")
+  expect(store.backup()).toBe(false)
+  reader.exec("COMMIT")
+  reader.close()
+  expect(store.backup()).toBe(true)
+  expect(readFileSync(join(dir, "flow.db-wal")).includes("zebracross")).toBe(false)
 })
 
 it("keeps the text when the search index cannot be written", () => {

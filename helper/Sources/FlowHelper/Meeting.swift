@@ -62,12 +62,9 @@ enum MeetingProcessor {
         let recorded = ["mic.wav", "system.wav"].map(folder.appendingPathComponent)
         let files = FileManager.default
         let fresh = files.fileExists(atPath: recorded[0].path)
-        var sources = recorded
-        if !fresh {
-            sources = ["mic.part.wav", "system.part.wav"].map(folder.appendingPathComponent)
-            try split(audio, into: sources)
-        }
+        let sources = fresh ? recorded : ["mic.part.wav", "system.part.wav"].map(folder.appendingPathComponent)
         defer { if !fresh { sources.forEach { try? files.removeItem(at: $0) } } }
+        if !fresh { try split(audio, into: sources) }
         let tracks = try sources.map { files.fileExists(atPath: $0.path) ? try WavReader(url: $0) : nil }
         let seconds = Double(tracks.compactMap { $0?.count }.max() ?? 0) / 16_000
 

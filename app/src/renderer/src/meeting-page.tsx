@@ -11,9 +11,12 @@ import { flow } from "./use-flow"
 
 export const when = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })
 
-export function MeetingPage({ id, onBack }: { id: string; onBack: () => void }) {
+/** What a search matched in the transcript: the words, and the line where the part with them begins. */
+export interface Found { line: number; text: string }
+
+export function MeetingPage({ id, found, onBack }: { id: string; found?: Found; onBack: () => void }) {
   const [meeting, setMeeting] = useState<MeetingDetail | null>(null)
-  const [tab, setTab] = useState<"notes" | "transcript">("notes")
+  const [tab, setTab] = useState<"notes" | "transcript">(found ? "transcript" : "notes")
   const [title, setTitle] = useState<string | null>(null)
   const [progress, setProgress] = useState(0)
   const [target, setTarget] = useState<number | null>(null)
@@ -27,6 +30,12 @@ export function MeetingPage({ id, onBack }: { id: string; onBack: () => void }) 
     const stops = [flow.onMeetings(load), flow.onMeetingProgress((update) => { if (update.id === id) setProgress(update.value) })]
     return () => { current = false; stops.forEach((stop) => stop()) }
   }, [id])
+  const loaded = meeting !== null
+  useEffect(() => {
+    if (!found || !meeting) return
+    const at = meeting.lines.findIndex((line, index) => index >= found.line - 1 && line.text.toLowerCase().includes(found.text.trim().toLowerCase()))
+    setTarget(at < 0 ? found.line : at + 1)
+  }, [loaded])
   useEffect(() => { if (tab === "transcript" && target !== null) document.getElementById(`line-${target}`)?.focus() }, [tab, target])
   const show = useCallback((line: number) => { setTarget(line); setTab("transcript") }, [])
 
@@ -141,14 +150,13 @@ export function MyNotes({ meeting, rows = 7, className }: { meeting: Meeting; ro
 /** Text with a pencil next to it. Enter or clicking elsewhere saves, Esc leaves it as it was. */
 function Editable({ text, onSave, className, children }: { text: string; onSave: (text: string) => Promise<void>; className?: string; children?: ReactNode }) {
   const [draft, setDraft] = useState<string | null>(null)
-  const cancelled = useRef(false)
   if (draft === null) {
     return (
       <span className={cn("group/edit selectable", className)}>
         {children ?? text}
         {/* Takes no room, so that a line does not break for a pencil that is not visible. */}
         {"\u2060"}<span className="inline-block w-0 whitespace-nowrap">
-          <Button size="icon-xs" variant="ghost" aria-label={`Correct “${text.slice(0, 60)}”`} title="Correct" onClick={() => { cancelled.current = false; setDraft(text) }} className="-my-1 ml-1 align-middle opacity-0 group-hover/edit:opacity-100 focus-visible:opacity-100"><PenLine /></Button>
+          <Button size="icon-xs" variant="ghost" aria-label={`Correct “${text.slice(0, 60)}”`} title="Correct" onClick={() => setDraft(text)} className="-my-1 ml-1 align-middle opacity-0 group-hover/edit:opacity-100 focus-visible:opacity-100"><PenLine /></Button>
         </span>
       </span>
     )
@@ -156,10 +164,10 @@ function Editable({ text, onSave, className, children }: { text: string; onSave:
   return (
     <textarea
       autoFocus aria-label="Correct the text" value={draft} onChange={(event) => setDraft(event.target.value)}
-      onBlur={() => { if (!cancelled.current && draft.trim() && draft !== text) void onSave(draft); setDraft(null) }}
+      onBlur={() => { if (draft.trim() && draft !== text) void onSave(draft); setDraft(null) }}
       onKeyDown={(event) => {
         if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.blur() }
-        if (event.key === "Escape") { cancelled.current = true; setDraft(null) }
+        if (event.key === "Escape") setDraft(null)
       }}
       className={cn("field-sizing-content resize-none rounded-sm bg-secondary text-secondary-foreground outline-2 outline-offset-4 outline-ring", className, "w-full")}
     />

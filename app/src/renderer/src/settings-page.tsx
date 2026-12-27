@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useId, useState, type ReactNode } from "react"
 import { X } from "lucide-react"
-import { MODELS, THEMES, type HelperStatus, type Hotkey, type HotkeyUse, type Settings } from "@shared/types"
+import { MAX_HOTKEYS, MODELS, THEMES, type HelperStatus, type Hotkey, type HotkeyUse, type Settings } from "@shared/types"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
@@ -119,9 +119,9 @@ function PressedKeys({ keys }: { keys: string }) {
   return <kbd className="flex h-8 min-w-32 items-center justify-center border border-ring bg-secondary px-3 font-sans text-xs">{keys || "Press the keys"}</kbd>
 }
 
-function ChooseButton({ choice, use, children }: { choice: KeyChoice; use: HotkeyUse; children: string }) {
+function ChooseButton({ choice, use, disabled, children }: { choice: KeyChoice; use: HotkeyUse; disabled?: boolean; children: string }) {
   const choosing = choice.use === use
-  return <Button variant="outline" size="sm" onClick={() => choice.choose(choosing ? null : use)}>{choosing ? "Cancel" : children}</Button>
+  return <Button variant="outline" size="sm" disabled={disabled} onClick={() => choice.choose(choosing ? null : use)}>{choosing ? "Cancel" : children}</Button>
 }
 
 function HotkeysRow({ choice, hotkeys, globeKeyBusy, onChange }: { choice: KeyChoice; hotkeys: Hotkey[]; globeKeyBusy: boolean; onChange: (hotkeys: Hotkey[]) => void }) {
@@ -143,7 +143,7 @@ function HotkeysRow({ choice, hotkeys, globeKeyBusy, onChange }: { choice: KeyCh
           </Keys>
         ))}
         {choice.use === "dictate" && <PressedKeys keys={choice.keys} />}
-        <ChooseButton choice={choice} use="dictate">Add</ChooseButton>
+        <ChooseButton choice={choice} use="dictate" disabled={hotkeys.length >= MAX_HOTKEYS}>Add</ChooseButton>
       </div>
     </Row>
   )

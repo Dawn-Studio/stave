@@ -57,6 +57,9 @@ function open(file: string): DatabaseSync {
 const addContains = (db: DatabaseSync) => db.function("contains", { deterministic: true }, (text, lowerCase) => Number(String(text ?? "").toLowerCase().includes(String(lowerCase))))
 
 /** SQLite's codes for a damaged file and for something that is no database. */
+/** Choices about what Claude may see. When one cannot be read, the answer is no. */
+const CONSENT = new Set(["autoNotes", "claudeMeetings", "claudeDictations"])
+
 const isDamaged = (error: unknown) => [11, 26].includes((error as { errcode?: number }).errcode ?? 0)
 
 export class Store {
@@ -93,21 +96,25 @@ export class Store {
     }
   }
 
-  /** One copy next to the database, made again after something is deleted so that it does not outlive the original. */
-  backup() {
-    if (!this.backupFile) return
+  /**
+   * One copy next to the database, made again after something is deleted so that it does not outlive the original.
+   * False when deleted words may still wait in the write-ahead log, because a search by Claude held it at that moment.
+   */
+  backup(): boolean {
+    if (!this.backupFile) return true
+    const clean = this.forget()
     const next = `${this.backupFile}.new`
     try {
-      this.forget() // Again, because a search by Claude at the same moment can stop it.
       rmSync(next, { force: true })
       this.db.prepare("VACUUM INTO ?").run(next)
       chmodSync(next, 0o600)
       renameSync(next, this.backupFile)
     } catch (error) { log(`the copy of the database was not made: ${reason(error)}`) }
+    return clean
   }
 
   /** Deleted words must not wait in the write-ahead log. */
-  private forget() { this.db.exec("PRAGMA wal_checkpoint(TRUNCATE)") }
+  private forget(): boolean { return this.db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get()?.busy === 0 }
 
   private setIndexVersion(version: number) {
     this.db.prepare("INSERT INTO settings VALUES ('indexVersion', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(String(version))
@@ -121,9 +128,9 @@ export class Store {
 
   getSettings(): Settings {
     const saved = Object.fromEntries((this.db.prepare("SELECT key, value FROM settings").all() as { key: string; value: string }[]).map((row) => [row.key, row.value]))
-    // A value that is missing or makes no sense becomes the default.
+    // A value that is missing or makes no sense becomes the default, except consent.
     const settings = Object.entries(settingsSchema.shape).map(([key, schema]) => {
-      try { return [key, schema.parse(JSON.parse(saved[key]!))] } catch { return [key, DEFAULT_SETTINGS[key as keyof Settings]] }
+      try { return [key, schema.parse(JSON.parse(saved[key]!))] } catch { return [key, CONSENT.has(key) && key in saved ? false : DEFAULT_SETTINGS[key as keyof Settings]] }
     })
     return Object.fromEntries(settings) as Settings
   }
@@ -276,9 +283,9 @@ export class Store {
   meetings(query = ""): FoundMeeting[] {
     const all = (this.db.prepare("SELECT * FROM meetings ORDER BY started_at DESC").all() as unknown as MeetingRow[]).map(toMeeting)
     const wanted = query.trim()
-    if (!wanted) return all.map((meeting) => ({ ...meeting, match: null }))
+    if (!wanted) return all.map((meeting) => ({ ...meeting, match: null, line: null }))
     const found = findInMeetings(this.db, wanted)
-    return all.map((meeting) => ({ ...meeting, match: found.get(meeting.id) ?? null }))
+    return all.map((meeting) => ({ ...meeting, match: null, line: null, ...found.get(meeting.id) }))
       .filter((meeting) => meeting.match || meeting.state === "recording" || meeting.title.toLowerCase().includes(wanted.toLowerCase()))
   }
 
@@ -304,7 +311,11 @@ export class Store {
     this.db.exec("COMMIT")
   }
 
-  search(options: SearchOptions) { return searchPassages(this.db, options) }
+  search(options: SearchOptions) {
+    // One moment in time, even when the app changes something between the questions.
+    this.db.exec("BEGIN")
+    try { return searchPassages(this.db, options) } finally { this.db.exec("COMMIT") }
+  }
 
   dictation(id: string): Pick<Dictation, "id" | "createdAt" | "app" | "text"> | null {
     const row = this.db.prepare("SELECT id, created_at, app, text FROM dictations WHERE id = ?").get(id) as Row | undefined

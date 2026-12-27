@@ -1,4 +1,5 @@
 export const THEMES = ["dawn", "modern-minimal", "vercel", "graphite", "claude", "t3-chat", "cosmic-night"] as const
+export const MAX_HOTKEYS = 20
 export const MODELS = ["ribbon-1", "parakeet-ultra"] as const
 
 /** Chosen by pressing it in Settings. The helper decides what is allowed and what it is called. */
@@ -126,8 +127,8 @@ export interface Meeting {
   /** Send this one to Claude for notes when it is transcribed. */
   autoNotes: boolean
 }
-/** With the words that were found when the search matched the notes or the transcript. */
-export interface FoundMeeting extends Meeting { match: string | null }
+/** With the words that were found when the search matched the notes or the transcript, and for the transcript the line where that part begins. */
+export interface FoundMeeting extends Meeting { match: string | null; line: number | null }
 export type MeetingChange = Partial<Pick<Meeting, "title" | "myNotes" | "speakers" | "autoNotes">>
 export interface MeetingDetail extends Meeting { lines: TranscriptLine[]; notes: MeetingNotes | null; hasAudio: boolean }
 export interface MeetingLevel { mic: number; system: number }

@@ -68,13 +68,14 @@ export function savePassages(db: DatabaseSync, source: "meeting" | "dictation", 
 }
 
 /** The first passage of each meeting that holds exactly these characters, for searching while typing. */
-export function findInMeetings(db: DatabaseSync, query: string): Map<string, string> {
-  const rows = db.prepare("SELECT parent, text FROM passages WHERE source = 'meeting' AND contains(text, ?) ORDER BY rowid DESC")
-    .all(query.toLowerCase()) as { parent: string; text: string }[]
-  return new Map(rows.map(({ parent, text }) => {
+export function findInMeetings(db: DatabaseSync, query: string): Map<string, { match: string; line: number | null }> {
+  const rows = db.prepare("SELECT parent, text, kind, lines FROM passages WHERE source = 'meeting' AND contains(text, ?) ORDER BY rowid DESC")
+    .all(query.toLowerCase()) as { parent: string; text: string; kind: string; lines: string }[]
+  return new Map(rows.map(({ parent, text, kind, lines }) => {
     const at = Math.max(0, text.toLowerCase().indexOf(query.toLowerCase()))
     const start = at < 60 ? 0 : text.indexOf(" ", at - 50) + 1
-    return [parent, `${start ? "…" : ""}${text.slice(start, at + query.length + 80).replace(/\s+/g, " ")}${text.length > at + query.length + 80 ? "…" : ""}`]
+    const match = `${start ? "…" : ""}${text.slice(start, at + query.length + 80).replace(/\s+/g, " ")}${text.length > at + query.length + 80 ? "…" : ""}`
+    return [parent, { match, line: kind === "transcript" ? parseInt(lines) || null : null }]
   }))
 }
 
@@ -141,7 +142,7 @@ export function searchPassages(db: DatabaseSync, options: SearchOptions): { grou
   }
 
   const page = [...grouped].slice(options.offset, options.offset + options.limit)
-  const groups = page.map(([parent, { rows, match, partial }]): Group => {
+  const groups = page.flatMap(([parent, { rows, match, partial }]): Group[] => {
     const shown = rows.slice(0, options.perMeeting)
     const marks = shown.map(() => "?").join(", ")
     const columns = "rowid, title, label, text, source, parent, at, kind, lines"
@@ -149,7 +150,7 @@ export function searchPassages(db: DatabaseSync, options: SearchOptions): { grou
       ? db.prepare(`SELECT ${columns}, snippet(passages, 2, '', '', '…', 40) AS snippet FROM passages WHERE passages MATCH ? AND rowid IN (${marks})`).all(match, ...shown)
       : db.prepare(`SELECT ${columns}, text AS snippet FROM passages WHERE rowid IN (${marks})`).all(...shown)) as unknown as (Match & { rowid: number })[]
     const matches = shown.flatMap((rowid) => found.filter((row) => row.rowid === rowid))
-    return { parent, source: matches[0]!.source, at: matches[0]!.at, matches, more: rows.length - shown.length, partial }
+    return matches[0] ? [{ parent, source: matches[0].source, at: matches[0].at, matches, more: rows.length - shown.length, partial }] : []
   })
   return { groups, total: grouped.size, complete }
 }
